@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "180113034400",
+    "project_id": "mcpproject-39a09",
+    "storage_bucket": "mcpproject-39a09.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:180113034400:android:a395204ce03163089b4dc5",
+        "android_client_info": {
+          "package_name": "com.sortaxz.game"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZ19cUkybotuA6PIt-boMUGJneMqsWGXA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

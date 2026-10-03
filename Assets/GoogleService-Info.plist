@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>API_KEY</key>
+	<string>AIzaSyAOCRWUDRrobbIzcg_WClJDU3Yxv8-O87I</string>
+	<key>GCM_SENDER_ID</key>
+	<string>180113034400</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.sortaxz.game</string>
+	<key>PROJECT_ID</key>
+	<string>mcpproject-39a09</string>
+	<key>STORAGE_BUCKET</key>
+	<string>mcpproject-39a09.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false></false>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false></false>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true></true>
+	<key>IS_GCM_ENABLED</key>
+	<true></true>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true></true>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:180113034400:ios:93c78e88986d40f69b4dc5</string>
+</dict>
+</plist>
