@@ -4,10 +4,11 @@ using UnityEngine;
 using UnityEngine.UI;
 using Authentication.Managers;
 using Authentication.Models;
+using UI;
 
 namespace Authentication.UI
 {
-    public class AuthenticationController : MonoBehaviour
+    public class AuthenticationUIController : MonoBehaviour
     {
         [Header("UI References")]
         [SerializeField] private Button _btnGuestLogin;
@@ -19,9 +20,7 @@ namespace Authentication.UI
         [SerializeField] private GameObject _loadingIndicator;
         [SerializeField] private Text _txtErrorMessage; // Veya TMP_Text
 
-        [Header("Screens")]
-        [SerializeField] private GameObject _loginScreen;
-        [SerializeField] private GameObject _gameScreen;
+        // Screens are now managed via UIManager
 
         // Events for external systems (e.g., animations, sound effects)
         public event Action OnAuthenticationStarted;
@@ -196,8 +195,14 @@ namespace Authentication.UI
 
         private void TransitionToGame()
         {
-            if (_loginScreen != null) _loginScreen.SetActive(false);
-            if (_gameScreen != null) _gameScreen.SetActive(true);
+            if (UIManager.Instance != null)
+            {
+                UIManager.Instance.OpenScreen(ScreenType.GamePlay);
+            }
+            else
+            {
+                Debug.LogWarning("[AuthController] UIManager instance is missing! Cannot open GameUI screen.");
+            }
             
             Debug.Log($"[AuthController] Oyuna giriş yapıldı! PlayerID: {AuthenticationManager.Instance.PlayerId}");
         }
