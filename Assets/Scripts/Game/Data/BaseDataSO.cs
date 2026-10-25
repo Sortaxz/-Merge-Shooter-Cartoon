@@ -6,6 +6,17 @@ namespace Game.Data
     {
         [SerializeField] protected T data;
 
+        public T Data
+        {
+            get => data;
+            set => data = value;
+        }
+
+        public void SetData(T newData)
+        {
+            data = newData;
+        }
+
         /// <summary>
         /// ScriptableObject içerisindeki veriyi doğrudan referans olarak vermek yerine
         /// Clone metodunu kullanarak yeni ve bağımsız bir instance oluşturur.

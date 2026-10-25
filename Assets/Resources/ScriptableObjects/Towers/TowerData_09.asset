@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa155d2763bcf43328704a8267e434ef, type: 3}
+  m_Name: TowerData_09
+  m_EditorClassIdentifier: Assembly-CSharp::Game.Data.TowerDataSO
+  data:
+    id: tower_09
+    entityName: Tower Lv.9 (Inferno)
+    maxHealth: 1350
+    currentHealth: 1350
+    tier: 9
+    icon: {fileID: 0}
+    armor: 48
+    damage: 840
+    attackRange: 6.0
+    fireRate: 3.0
+    missChance: 1.0
+    magazineCapacity: 35
+    reloadDuration: 1.0
+    projectilePrefab: {fileID: 0}
+    projectileSpeed: 35.0

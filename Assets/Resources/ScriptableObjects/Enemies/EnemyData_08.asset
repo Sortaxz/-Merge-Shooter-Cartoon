@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 839538269df8544949e7583098e5aa5e, type: 3}
+  m_Name: EnemyData_08
+  m_EditorClassIdentifier: Assembly-CSharp::Game.Data.EnemyDataSO
+  data:
+    id: enemy_08
+    entityName: Berserker Chieftain
+    maxHealth: 900
+    currentHealth: 900
+    armor: 18
+    blockChance: 12.0
+    moveSpeed: 2.1
+    damage: 95
+    attackRange: 3.0
+    fireRate: 1.2
+    magazineCapacity: 8
+    reloadDuration: 2.0
+    goldReward: 210
+    scoreReward: 1050

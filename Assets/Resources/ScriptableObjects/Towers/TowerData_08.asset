@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: aa155d2763bcf43328704a8267e434ef, type: 3}
+  m_Name: TowerData_08
+  m_EditorClassIdentifier: Assembly-CSharp::Game.Data.TowerDataSO
+  data:
+    id: tower_08
+    entityName: Tower Lv.8 (Tesla)
+    maxHealth: 1000
+    currentHealth: 1000
+    tier: 8
+    icon: {fileID: 0}
+    armor: 35
+    damage: 510
+    attackRange: 5.5
+    fireRate: 2.6
+    missChance: 2.0
+    magazineCapacity: 30
+    reloadDuration: 1.2
+    projectilePrefab: {fileID: 0}
+    projectileSpeed: 30.0
