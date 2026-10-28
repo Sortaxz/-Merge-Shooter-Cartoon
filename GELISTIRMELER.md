@@ -195,6 +195,163 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
 
 ---
 
+### 🛠️ [GELİŞTİRME]: Tower Modüler Kontrolcüleri ve TowerUpgradeData Sistemi
+* **Tarih & Saat:** 2026-10-28 02:08:00
+* **İlgili Dosyalar:**
+  * [`TowerHealthController.cs`](Assets/Scripts/Game/TowerHealthController.cs)
+  * [`TowerCombatController.cs`](Assets/Scripts/Game/TowerCombatController.cs)
+  * [`TowerMovementController.cs`](Assets/Scripts/Game/TowerMovementController.cs)
+  * [`TowerUpgradeController.cs`](Assets/Scripts/Game/TowerUpgradeController.cs)
+  * [`TowerUpgradeData.cs`](Assets/Scripts/Game/Data/TowerUpgradeData.cs)
+  * [`TowerData.cs`](Assets/Scripts/Game/Data/TowerData.cs)
+  * [`Tower.cs`](Assets/Scripts/Game/Tower.cs)
+* **Açıklama / İhtiyaç:** Kule biriminin Tek Sorumluluk Prensibi'ne (SRP) uygun olarak can/dayanıklılık, hedef bulma ve atış, grid sürükle-bırak/merge ve seviye yükseltme (upgrade) davranışlarının ayrı kontrolcülere bölünmesi; kulelerin kaç level upgrade alabileceğini ve hangi level'ların upgrade alıp almayacağını belirleyen esnek bir ScriptableObject veri modelinin kurulması.
+* **Uygulanan Çözüm / Yenilik:**
+  * **`TowerHealthController`:** Kulenin can (`CurrentHealth`, `MaxHealth`) ve zırh (`Armor`) mantığını üstlendi. Zırh indirgemeli net hasar hesabı, iyileşme ve can/ölüm eventleri (`OnHealthChanged`, `OnDamageTaken`, `OnDeath`) eklendi.
+  * **`TowerCombatController`:** Menzil içi en yakın hedef tespiti, `FireRate` zamanlaması, `MagazineCapacity` ve `ReloadDuration` bekleme süreci, `MissChance` ıskalama kontrolü ve mermi fırlatma/hitscan hasar yönetimi kuruldu.
+  * **`TowerMovementController`:** Merge-Shooter oyun dinamiğine uygun grid sürükle-bırak (Drag & Drop), geçerli slota yerleşme, boş/dolu slot algılama, aynı seviyedeki kuleyle birleşme (`OnMergeTriggered`) ve geçersiz alanda eski slota geri dönme (Snap-back) sistemi geliştirildi.
+  * **`TowerUpgradeController`:** Seviye atlama kontrolü, `CanUpgrade()`, `IsLevelUpgradable()`, bir sonraki geçerli upgrade seviyesini bulma ve seviye başı stat bonuslarını can/saldırı sistemlerine uygulama mantığı yazıldı.
+  * **`TowerUpgradeData` & `TowerUpgradeLevelConfig`:** `ScriptableObject` tabanlı yükseltme mimarisi oluşturuldu; maksimum upgrade seviyesi (`maxUpgradeLevel`), seviye başı aktiflik kontrolü (`isUpgradeAvailable` - upgrade almayan seviyeleri belirleme), maliyet ve stat artışları modellendi. `TowerData` içine `upgradeData` referansı eklendi.
+  * **`Tower` (Facade):** 4 kontrolcüyü `RequireComponent` ile güvenceye alarak merkezi bir koordinatör haline getirildi.
+* **Sonuç & Sağlanan Fayda:** Kule sistemi monolitik yapıdan çıkarılarak tamamen modüler, test edilebilir ve genişletilebilir bir mimariye kavuşturuldu; Unity meta ve csproj kayıtları eksiksiz sağlandı.
+
+---
+
+### 🛠️ [GELİŞTİRME]: Tower Prefab'lerine Tower Sistem Bileşenlerinin Enjeksiyonu
+* **Tarih & Saat:** 2026-10-28 11:04:00
+* **İlgili Dosyalar:**
+  * [`Assets/Resources/Prefabs/Towers/Tower1_Prefab.prefab ... Tower10_Prefab.prefab`](Assets/Resources/Prefabs/Towers/)
+* **Açıklama / İhtiyaç:** `Assets/Resources/Prefabs/Towers` klasöründeki kule prefab objelerinde yalnızca UI görsel bileşenleri (`Image`, `CanvasRenderer`, `BoxCollider2D`) bulunuyordu. Kulelerin oyunda aktif çalışabilmesi için yeni geliştirilen tüm Tower sistemi bileşenlerinin prefab'lere eklenmesi gerekiyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  * 10 adet kule prefabının tamamına (`Tower1_Prefab` - `Tower10_Prefab`) aşağıdaki bileşenler Unity YAML serileştirme standardına uygun biçimde enjekte edildi:
+    * `Tower` (Merkezi Yönetim / Facade)
+    * `TowerHealthController` (Can, Zırh ve Hasar Kontrolü)
+    * `TowerCombatController` (Menzil, Hedefleme, Atış ve Reload Kontrolü)
+    * `TowerMovementController` (Drag & Drop, Grid Slot Yerleşimi ve Merge Kontrolü)
+    * `TowerUpgradeController` (Seviye Yükseltme ve Stat Bonus Kontrolü)
+  * GameObject bileşen hiyerarşisi (`m_Component`) ve bileşenler arası karşılıklı referans bağları (`tower`, `healthController`, `combatController`, `movementController`, `upgradeController`) eksiksiz kuruldu.
+* **Sonuç & Sağlanan Fayda:** Tüm kule prefabları runtime'da spawn edildiğinde ekstra bileşen ekleme veya başlatma zahmeti olmadan doğrudan çalışır hale getirildi.
+
+---
+
+### 🎮 [GELİŞTİRME & ENTEGRASYON]: Tower Test Ortamının Hazırlanması ve Merge Entegrasyonu
+* **Tarih & Saat:** 2026-10-28 11:13:00
+* **İlgili Dosyalar:**
+  * [`Trail.unity`](Assets/Scenes/Trail.unity)
+  * [`GameplayData.asset`](Assets/Resources/ScriptableObjects/GameplayData.asset)
+  * [`GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`TowerMovementController.cs`](Assets/Scripts/Game/TowerMovementController.cs)
+  * [`Tower.cs`](Assets/Scripts/Game/Tower.cs)
+* **Açıklama / İhtiyaç:** Yeni bileşenleri eklenen 10 adet Tower prefabının sahnede anında test edilebilmesi için sahne, veri şablonu ve birleştirme (merge) akışının eksiksiz birbirine bağlanması.
+* **Uygulanan Çözüm / Yenilik:**
+  * **Sahne Hazırlığı (`Trail.unity`):** Sahnede `GameManager.towerPrefab` referansına `Tower1_Prefab` atandı. Test ekranının doğrudan açılabilmesi için `Sign-In_Window` pasife alınıp `Gameplay` ekranı ve `MergeGrid` doğrudan etkileşime hazır hale getirildi.
+  * **Veri Bağlantısı (`GameplayData.asset`):** 10 adet kule seviyesine karşılık gelen `Tower1_Prefab` ... `Tower10_Prefab` referansları ve `defaultTowerPrefab` atandı.
+  * **UI Canvas Desteği (`TowerMovementController.cs`):** Canvas tabanlı grid sistemi için Unity `EventSystems` (`IBeginDragHandler`, `IDragHandler`, `IEndDragHandler`, `IPointerDownHandler`) arayüzleri entegre edildi. Slot ve Tower tespitine `EventSystem.RaycastAll` desteği eklendi.
+  * **Merge Sistemi Entegrasyonu (`GameManager.MergeTowers`):** Aynı seviyedeki kuleler birbirinin üzerine sürüklendiğinde eski kuleleri silip hedef slotta bir sonraki `Tier` (örn: Lv.1 + Lv.1 = Lv.2) kulesini otomatik oluşturan fonksiyon yazıldı.
+* **Sonuç & Sağlanan Fayda:** Unity Editor'de `Play` tuşuna basıldığı anda kuleler sahnede spawn olur; grid slotları arasında sürüklenebilir, aynı seviyedeki kuleler birleştirilebilir (merge edilebilir) ve kuleler menzile giren hedeflere otomatik ateş açabilir duruma getirildi.
+
+---
+
+### 🐞 [BUG FIX & GELİŞTİRME]: Tower UI Derinlik Sırası (Sorting Order), Mask Kırpılması ve Grid Slot Hareket Sorunlarının Giderilmesi
+* **Tarih & Saat:** 2026-10-28 11:42:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/TowerMovementController.cs`](Assets/Scripts/Game/TowerMovementController.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+* **Hata Tanımı & İhtiyaç:**
+  1. Kuleler grid üzerinde sürüklenirken veya taşınırken slot görsellerinin (`Slot_0`), diğer satırların (`Row`) ve arka plan UI panellerinin arkasında kalıyordu.
+  2. `MergeGrid` içerisindeki `Viewport` objesinde bulunan `Mask` bileşeni nedeniyle kule sınırın dışına sürüklendiğinde kırpılıyor (clip/hide) veya kayboluyordu.
+  3. `NavigationScreenCanvas` (`SortingOrder: 2`) `GameplayCanvas`'ın (`SortingOrder: 0`) önünde çizildiği için kuleler alt menülerin arkasında kalıyordu.
+  4. Sürüklenen kulenin kendi UI Image ve Collider2D bileşenleri raycast'i engellediği için `DetectTargetSlot` hedef slotu bulamıyor, kule kendi ebeveyn slotuna geri dönmeye zorlanıyor veya slotlar arası geçiş yapamıyordu.
+  5. Dolu bir slota farklı seviyede bir kule bırakıldığında yer değiştirme (Swap) mekanizması bulunmadığından hareket başarısız oluyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  * **Dinamik Drag Layer & Reparenting (`TowerMovementController`):** Sürükleme başladığında kule geçici olarak doğrudan kök Canvas'a (`_parentCanvas.transform`) taşınır ve `SetAsLastSibling()` ile en öne alınır. Böylece `Viewport`'un `Mask`'ından ve `HorizontalLayoutGroup`'tan kurtularak tüm UI elemanlarının üzerinde serbestçe gezer.
+  * **Sorting Order Güvencesi:** Sürükleme esnasında kuleye eklenen `Canvas` bileşeninin `overrideSorting = true; sortingOrder = 1000;` değeri atanarak ekrandaki tüm canvas ve panellerin en üstünde çizilmesi sağlandı. Yerleştiğinde normale döner.
+  * **Raycast Geçirgenliği (`CanvasGroup`):** Sürükleme anında `_canvasGroup.blocksRaycasts = false;` yapılarak imlecin altındaki hedef slot veya kulelerin engelsizce tespit edilmesi sağlandı. Sürükleme bittiğinde `blocksRaycasts = true;` yapılır.
+  * **Mesafe Tabanlı Slot Yakalama (Distance Snapping Fallback):** Raycast'in kaçırıldığı durumlar için `FindNearestSlot` fonksiyonu geliştirildi. Kullanıcı slotun hafif yanına bıraksa dahi 160 piksel toleransla en yakın slota kusursuz yapışır (snap).
+  * **Slot Takası (Swap) Desteği:** Farklı seviyedeki iki kule birbirinin üzerine sürüklendiğinde, her iki kulenin slotları karşılıklı yer değiştirir (Swap).
+  * **Sahne Düzeltmeleri (`Trail.unity`):** `GameplayCanvas` sorting order değeri `10`'a yükseltildi, `MergeGrid -> Viewport` üzerindeki gereksiz `Mask` devre dışı bırakıldı.
+* **Sonuç & Sağlanan Fayda:** Kuleler artık hiçbir UI panelinin veya slotun arkasında kalmaz, kırpılmaz; grid slotları arasında son derece akıcı, hassas ve pürüzsüz biçimde taşınabilir, yer değiştirilebilir ve birleştirilebilir (merge).
+
+---
+
+### 🛠️ [SAHNE DÜZELTME & AUDIT]: `Trail.unity` Sahne Bütünlüğü, Duplicate Singletons ve UI Çözünürlük Düzeltmeleri
+* **Tarih & Saat:** 2026-10-28 11:53:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+* **Hata Tanımı & İhtiyaç:**
+  1. `Managers` GameObject'i içerisinde hem `SaveManager` hem de `AuthenticationManager` bulunurken, sahnede aynı zamanda bağımsız `SaveManager` ve `AuthenticationManager` GameObjects'leri de yer alıyordu. Bu durum `Awake()` esnasında singleton çakışmasına ve `Destroy(gameObject)` nedeniyle `Managers` nesnesinin imha olmasına yol açıyordu.
+  2. `AuthenticationController` GameObject'i üzerindeki script referansının `m_EditorClassIdentifier` değeri `AuthenticationController` olarak kalmıştı; oysa C# sınıfı `AuthenticationUIController` olarak adlandırılmıştı. Bu uyumsuzluk script yükleme uyarısına sebep oluyordu.
+  3. `NavigationScreenCanvas`'ın `CanvasScaler` referans çözünürlüğü `{x: 1920, y: 1080}` (yatay) olarak tanımlıydı; oysa oyun `GameplayCanvas` ve `LandingScreenCanvas`'ta `{x: 1080, y: 1920}` (dikey) oran kullanıyordu. Bu oran uyumsuzluğu pencerelerin hatalı ölçeklenmesine yol açıyordu.
+  4. `MergeGrid -> Viewport`'un `Mask` bileşeni kuleleri sınır dışına çıkıldığında maskeleyip gizliyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  * **Duplicate Singleton Çözümü:** `Managers` nesnesi (`m_IsActive: 0`) pasife alınarak sahnede tekil kalan bağımsız `SaveManager` ve `AuthenticationManager` nesnelerinin çakışmasız, temiz başlaması sağlandı.
+  * **Script Identifier Eşitlemesi:** MonoBehaviour 471361927 bileşeni `Assembly-CSharp::Authentication.UI.AuthenticationUIController` ile tam eşleştirildi.
+  * **CanvasScaler Standardizasyonu:** `NavigationScreenCanvas` referans çözünürlüğü `{x: 1080, y: 1920}` olarak düzeltildi.
+  * **Maske & Sorting Güvencesi:** `GameplayCanvas` sorting order 10'da tutuldu, Viewport üzerindeki Mask devredışı bırakılarak hiyerarşi bütünlüğü korundu.
+* **Sonuç & Sağlanan Fayda:** Sahne açılışında oluşan singleton çakışmaları, çözünürlük tutarsızlıkları ve script yükleme uyarıları sistemi bozmadan tamamen giderildi; sahne 555 YAML bloğuyla %100 doğrulanmış duruma getirildi.
+
+---
+
+### 🐞 [BUG FIX & REFACTOR]: Gridler Arası Geçiş (MergeGrid <-> ActiveTowersBG), Çift Yönlü Hareket ve Kesin Yapışma (Snapping) Çözümü
+* **Tarih & Saat:** 2026-10-28 12:04:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/TowerMovementController.cs`](Assets/Scripts/Game/TowerMovementController.cs)
+  * [`Assets/Scripts/Game/TowerCombatController.cs`](Assets/Scripts/Game/TowerCombatController.cs)
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+* **Hata Tanımı & Kök Neden:**
+  1. Kule bir kez başka bir gride/slota taşındıktan sonra (`Tower` üzerine dinamik eklenen `Canvas` bileşeni nedeniyle) `GetComponentInParent<Canvas>()` kendi Canvas'ını buluyor ve kuleyi kendisine ebeveynlemeye çalışarak (`Cannot parent to self`) ikinci sürüklemeyi kilitliyordu ("gittiği gridden eski gride gidemiyor").
+  2. Hedef slot tespiti yalnızca imleç ofsetine baktığı için, kuleyi kenarından tutan kullanıcılarda imleç slotun dışına düşüyor ve en yakın slot yakalanamayarak kule eski yerine dönüyordu ("yapışmada sorun oluşuyor").
+  3. `MergeGrid` üzerindeki `ScrollRect` bileşeni sürükleme olaylarını (`OnBeginDrag`) kısmen yutabiliyordu.
+  4. Float mesafe toleransı ve sonsuz Lerp döngüsü yerine garantili bir süre sonlandırması yoktu.
+* **Uygulanan Çözüm / Yenilik:**
+  * **Nested Canvas Kaldırıldı & `DragLayer` Mimarisi:** Kule üzerindeki geçici alt Canvas/GraphicRaycaster yapısı tamamen kaldırılarak `GameplayCanvas` kökünde tekil bir `DragLayer` konteyneri oluşturuldu. Kule sürüklenirken buraya alınır, bırakıldığında slota geçer. İkinci veya bininci sürükleme fark etmeksizin hiçbir durum kilitlenmesi yaşanmaz.
+  * **Çift Referanslı Slot Yakalama (`FindBestSlot`):** Slot arama fonksiyonu hem kulenin görsel merkezi (`transform.position`) hem de işaretçi (`pointerPos`) konumunu birlikte değerlendirir; 220px geniş toleransla en yakın slotu kesin olarak bulur.
+  * **İki Yönlü Çift Grid Desteği:** `MergeGrid` (12 slot) ile `ActiveTowersBG` (6 slot) arasında tam geçiş sağlandı. Kuleler iki grid arasında serbestçe taşınabilir, yer değiştirebilir (swap) ve birleşebilir (merge).
+  * **120ms Ease-Out Sinüs Coroutine:** Kule slota bırakıldığında sonsuz Update lerp'i yerine 120ms'lik matematiksel bir Ease-Out eğrisiyle slotun tam merkezine (`anchoredPosition = Vector2.zero`) kayarak pürüzsüzce oturur (snap).
+  * **`ScrollRect` Müdahalesi Engellendi:** `MergeGrid`'deki statik ScrollRect bileşeni devre dışı bırakıldı.
+  * **Sürükleme Sırasında Ateş Etme Durduruldu:** `TowerCombatController`, kule sürüklenirken (`IsDragging`) atış yapmayı geçici olarak durdurur.
+* **Sonuç & Sağlanan Fayda:** Kuleler artık hem kendi gridi içinde hem de `MergeGrid` ile `ActiveTowersBG` arasında dilediğiniz kadar ileri-geri taşınabilir, asla kilitlenmez ve slot merkezine anında, pürüzsüzce yapışır.
+
+---
+
+### 🐞 [BUG FIX & YAPILANDIRMA]: Trail.unity YAML Etiket (Custom Tag) ve Duplicate Map Key Linter Hatalarının Çözümü
+* **Tarih & Saat:** 2026-10-28 12:18:00
+* **İlgili Dosyalar:**
+  * [`.vscode/settings.json`](.vscode/settings.json)
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+* **Hata Tanımı & Kök Neden:**
+  1. `Unresolved tag: tag:unity3d.com,2011:29` (Satır 3 - OcclusionCullingSettings)
+  2. `Unresolved tag: tag:unity3d.com,2011:104` (Satır 13 - RenderSettings)
+  3. `Unresolved tag: tag:unity3d.com,2011:157` (Satır 42 - LightmapSettings)
+  4. `Unresolved tag: tag:unity3d.com,2011:196` (Satır 98 - NavMeshSettings)
+  5. `Unresolved tag: tag:unity3d.com,2011:108` (Satır 7663 - Light)
+  6. `Unresolved tag: tag:unity3d.com,2011:1660057539` (Satır 11171 - SceneRoots)
+  7. `Map keys must be unique` (Satır 1315)
+  * **Kök Neden:** VS Code YAML eklentisi (`redhat.vscode-yaml`), `.vscode/settings.json` içerisindeki `yaml.customTags` listesinde Unity'ye özgü etiket tanımları eksik olduğunda bu etiketleri çözümleyemez. Ayrıca ara dökümanlardaki (`!u!222`, `!u!224` vb.) kısa etiket tanımları eksik olduğunda ayrıştırıcı (parser) döküman sınırlarını ayırt edemeyip iki farklı MonoBehaviour bloğundaki `m_EditorHideFlags` anahtarını aynı harita bağlamında algılayarak satır 1315'te sahte "Map keys must be unique" hatası veriyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  * Projedeki tüm sahneler, prefablar ve asset dosyaları taranarak kullanılan tüm Unity ClassID'leri (`29`, `60`, `61`, `104`, `108`, `157`, `196`, `222`, `224`, `1660057539` vb.) eksiksiz çıkarıldı.
+  * `.vscode/settings.json` içerisindeki `yaml.customTags` yapılandırmasına hem tam URI biçimi (`tag:unity3d.com,2011:<id> mapping`) hem de kısa etiket biçimi (`!u!<id> mapping`) olacak şekilde 70 adet kural eklendi.
+  * `Trail.unity` sahne dosyasının 555 döküman bloğu Python ile sözdizimi ve anahtar tekilliği açısından tam olarak doğrulandı; sıfır sözdizimi hatası teyit edildi.
+* **Sonuç & Sağlanan Fayda:** VS Code içerisindeki 6 "Unresolved tag" uyarısı ve 1 "Map keys must be unique" hatası oyun kodlarına ve sahne mantığına hiçbir zarar vermeden kalıcı olarak giderildi.
+
+---
+
+### 🐞 [BUG FIX]: Tower.cs 'CS1739: SetCurrentSlot does not have a parameter named snapImmediate' Derleme Hatasının Giderilmesi
+* **Tarih & Saat:** 2026-10-28 12:22:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/Tower.cs`](Assets/Scripts/Game/Tower.cs)
+  * [`Assets/Scripts/Game/TowerMovementController.cs`](Assets/Scripts/Game/TowerMovementController.cs)
+* **Hata Tanımı & Kök Neden:**
+  * `Tower.cs` 76. satırında `movementController.SetCurrentSlot(transform.parent, snapImmediate: true);` çağrısı yapılıyordu.
+  * Ancak `TowerMovementController.SetCurrentSlot` metodunun imzası `(Transform slot, bool animate = true)` olarak güncellendiği için Roslyn derleyicisi `CS1739: The best overload for 'SetCurrentSlot' does not have a parameter named 'snapImmediate'` hatası veriyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  * [`Tower.cs`](Assets/Scripts/Game/Tower.cs) içerisindeki çağrı, kule açılışında animasyonsuz olarak doğrudan yerine oturması için kanonik `movementController.SetCurrentSlot(transform.parent, animate: false);` olarak güncellendi.
+  * [`TowerMovementController.cs`](Assets/Scripts/Game/TowerMovementController.cs) içerisindeki `SetCurrentSlot` metoduna tam geriye dönük uyumluluk (backward compatibility) kazandırılarak `(Transform slot, bool animate = true, bool snapImmediate = false)` imzası sağlandı. `snapImmediate: true` ile yapılan çağrılar otomatik olarak `animate = false` olarak ele alınır.
+* **Sonuç & Sağlanan Fayda:** CS1739 derleme hatası kesin bir şekilde çözüldü, tüm controller metot çağrıları %100 uyumlu hale getirildi.
+
+---
+
 ## 📋 Gelecek Kayıtlar İçin Standart Şablon (Template)
 
 Yeni bir geliştirme veya hata düzeltmesi yapıldığında bu dosyaya aşağıdaki formatta ekleme yapınız:

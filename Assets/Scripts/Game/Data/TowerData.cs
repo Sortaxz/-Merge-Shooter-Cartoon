@@ -49,6 +49,10 @@ namespace Game.Data
         [Tooltip("Ateşlenen merminin hedef yönünde havada ilerleme sürati.")]
         [SerializeField] private float projectileSpeed = 10f;
 
+        [Header("Geliştirme & Seviye Atlama (Upgrade Configuration)")]
+        [Tooltip("Kulenin seviye atlama sınırlarını, hangi seviyelerin upgrade alacağını ve seviye başı bonus statları tutan veri şablonu.")]
+        [SerializeField] private TowerUpgradeData upgradeData;
+
         #region Properties
         /// <summary>
         /// Kulenin arayüzde oyuncuya görünecek adını temsil eder (BaseData.EntityName ile senkronize).
@@ -132,6 +136,12 @@ namespace Game.Data
         {
             get => projectileSpeed;
             set => projectileSpeed = value;
+        }
+
+        public TowerUpgradeData UpgradeData
+        {
+            get => upgradeData;
+            set => upgradeData = value;
         }
         #endregion
 

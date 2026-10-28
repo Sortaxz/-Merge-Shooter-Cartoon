@@ -11,6 +11,16 @@ namespace Game.Data
     {
         string GameplayId { get; }
 
+        /// <summary>
+        /// Seviyede üretilecek toplam kule adedi.
+        /// </summary>
+        int TowerCount { get; set; }
+
+        /// <summary>
+        /// Seviyede üretilecek toplam düşman adedi.
+        /// </summary>
+        int EnemyCount { get; set; }
+
         GameObject DefaultTowerPrefab { get; }
         TowerDataSO DefaultTowerDataSO { get; }
 
@@ -23,6 +33,16 @@ namespace Game.Data
         IReadOnlyList<TowerSpawnData> Towers { get; }
         IReadOnlyList<EnemySpawnData> Enemies { get; }
 
+        /// <summary>
+        /// Seviye için tanımlanan TowerCount adedine göre seçilmiş aktif kule veri listesi.
+        /// </summary>
+        IReadOnlyList<TowerSpawnData> GetActiveTowers();
+
+        /// <summary>
+        /// Seviye için tanımlanan EnemyCount adedine göre seçilmiş aktif düşman veri listesi.
+        /// </summary>
+        IReadOnlyList<EnemySpawnData> GetActiveEnemies();
+
         TowerData GetDefaultTowerDataClone();
         EnemyData GetDefaultEnemyDataClone();
 
@@ -30,4 +50,3 @@ namespace Game.Data
         EnemySpawnData GetEnemySpawnData(int index);
     }
 }
-

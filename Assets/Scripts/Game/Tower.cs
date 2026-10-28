@@ -3,21 +3,145 @@ using Game.Data;
 
 namespace Game
 {
+    /// <summary>
+    /// Kule (Tower) biriminin merkezi yönetim sınıfı (Facade).
+    /// Health, Combat, Movement ve Upgrade controller bileşenlerini bünyesinde toplayarak
+    /// kule yaşam döngüsünü, birleştirme (merge) ve seviye atlama davranışlarını koordine eder.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(TowerHealthController))]
+    [RequireComponent(typeof(TowerCombatController))]
+    [RequireComponent(typeof(TowerMovementController))]
+    [RequireComponent(typeof(TowerUpgradeController))]
     public class Tower : MonoBehaviour, IEntity
     {
+        [Header("Veri Referansı")]
         [SerializeField] private TowerData data;
 
-        public TowerData Data => data;
+        [Header("Alt Sistem Kontrolcüleri (Controllers)")]
+        [SerializeField] private TowerHealthController healthController;
+        [SerializeField] private TowerCombatController combatController;
+        [SerializeField] private TowerMovementController movementController;
+        [SerializeField] private TowerUpgradeController upgradeController;
 
-        public void Initialize(TowerData towerData)
-        {
-            data = towerData;
-            Debug.Log($"Tower '{data.EntityName}' oluşturuldu. Can: {data.CurrentHealth}/{data.MaxHealth}, Hasar: {data.Damage}");
-        }
+        #region Properties
+        public TowerData Data => data;
+        public TowerHealthController HealthController => healthController;
+        public TowerCombatController CombatController => combatController;
+        public TowerMovementController MovementController => movementController;
+        public TowerUpgradeController UpgradeController => upgradeController;
+        #endregion
 
         private void Awake()
         {
-            Debug.Log("Tower objesi oluşturuldu!");
+            EnsureControllers();
+            Debug.Log($"[{nameof(Tower)}] '{gameObject.name}' objesi oluşturuldu!");
+        }
+
+        private void OnEnable()
+        {
+            RegisterEvents();
+        }
+
+        private void OnDisable()
+        {
+            UnregisterEvents();
+        }
+
+        /// <summary>
+        /// Kule oluşturulduğunda veri atamasını yapar ve tüm alt kontrolcüleri başlatır.
+        /// </summary>
+        public void Initialize(TowerData towerData)
+        {
+            data = towerData;
+            EnsureControllers();
+
+            if (healthController != null)
+            {
+                healthController.Initialize(this);
+            }
+
+            if (combatController != null)
+            {
+                combatController.Initialize(this);
+            }
+
+            if (upgradeController != null)
+            {
+                upgradeController.Initialize(this, startingUpgradeLevel: 1);
+            }
+
+            if (movementController != null && movementController.CurrentSlot == null)
+            {
+                movementController.SetCurrentSlot(transform.parent, animate: false);
+            }
+
+            Debug.Log($"[{nameof(Tower)}] '{data?.EntityName}' başlatıldı. Can: {data?.CurrentHealth}/{data?.MaxHealth}, Hasar: {data?.Damage}, Seviye: {data?.Tier}");
+        }
+
+        /// <summary>
+        /// Gerekli controller bileşenlerinin nesne üzerinde var olduğunu doğrular ve referanslarını bağlar.
+        /// </summary>
+        private void EnsureControllers()
+        {
+            if (healthController == null)
+                healthController = GetComponent<TowerHealthController>() ?? gameObject.AddComponent<TowerHealthController>();
+
+            if (combatController == null)
+                combatController = GetComponent<TowerCombatController>() ?? gameObject.AddComponent<TowerCombatController>();
+
+            if (movementController == null)
+                movementController = GetComponent<TowerMovementController>() ?? gameObject.AddComponent<TowerMovementController>();
+
+            if (upgradeController == null)
+                upgradeController = GetComponent<TowerUpgradeController>() ?? gameObject.AddComponent<TowerUpgradeController>();
+        }
+
+        private void RegisterEvents()
+        {
+            if (healthController != null)
+            {
+                healthController.OnDeath += HandleDeath;
+            }
+
+            if (movementController != null)
+            {
+                movementController.OnMergeTriggered += HandleMerge;
+            }
+        }
+
+        private void UnregisterEvents()
+        {
+            if (healthController != null)
+            {
+                healthController.OnDeath -= HandleDeath;
+            }
+
+            if (movementController != null)
+            {
+                movementController.OnMergeTriggered -= HandleMerge;
+            }
+        }
+
+        private void HandleDeath()
+        {
+            Debug.Log($"[{nameof(Tower)}] {data?.EntityName} canı tükendi ve imha ediliyor.");
+            // İlgili slotu boşaltıp kuleyi sahneden kaldırma
+            if (movementController != null && movementController.CurrentSlot != null)
+            {
+                transform.SetParent(null);
+            }
+
+            gameObject.SetActive(false);
+        }
+
+        private void HandleMerge(Tower source, Tower target)
+        {
+            Debug.Log($"[{nameof(Tower)}] Merge işlemi koordine ediliyor: {source.name} (Tier {source.Data?.Tier}) -> {target.name} (Tier {target.Data?.Tier})");
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.MergeTowers(source, target);
+            }
         }
     }
 }

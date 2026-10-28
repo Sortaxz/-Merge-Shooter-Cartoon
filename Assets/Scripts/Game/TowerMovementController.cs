@@ -1,0 +1,493 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using Game.Data;
+
+namespace Game
+{
+    /// <summary>
+    /// Merge-Shooter oyun mekaniğine uygun olarak kulelerin grid slotları arasında sürüklenip bırakılmasını (Drag & Drop),
+    /// geçerli slota yerleşmesini, geçersiz alanda eski slota geri dönmesini (Snap-back)
+    /// ve aynı seviyedeki başka bir kule üzerine bırakıldığında birleşmesini (Merge) yöneten bileşen.
+    /// 
+    /// - Çift grid desteği: MergeGrid ve ActiveTowersBG arasında serbest ve iki yönlü hareket
+    /// - 120ms akıcı Ease-Out Coroutine ile slot merkezine kusursuz yapışma (Snapping)
+    /// - Slot takası (Swap): Farklı seviyedeki kulelerin üzerine bırakıldığında karşılıklı slot değişimi
+    /// - Toleranslı mesafe yakalama: Hem kule merkezi hem de imleç mesafesini kontrol ederek kaçırmayı önler
+    /// - DragLayer entegrasyonu: Sürükleme anında tüm UI'ların en üstünde çizilme garantisi
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class TowerMovementController : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler
+    {
+        [Header("Referanslar")]
+        [SerializeField] private Tower tower;
+        [Tooltip("Kulenin şu anda oturduğu grid slotu Transform referansı.")]
+        [SerializeField] private Transform currentSlot;
+
+        [Header("Sürükleme & Yapışma Ayarları")]
+        [Tooltip("Slota yapışma toleransı (ekran pikseli cinsinden).")]
+        [SerializeField] private float snapThreshold = 220f;
+        [Tooltip("Slota kayma animasyon süresi (saniye).")]
+        [SerializeField] private float snapDuration = 0.12f;
+
+        #region Runtime State
+        private bool _isDragging;
+        private bool _isSnapping;
+        private Vector2 _dragOffset;
+        private Transform _originalSlot;
+        private Canvas _parentCanvas;
+        private RectTransform _rectTransform;
+        private CanvasGroup _canvasGroup;
+        private Coroutine _snapCoroutine;
+        #endregion
+
+        #region Events
+        /// <summary>
+        /// Sürükleme başladığında tetiklenir: (Tower tower, Transform originSlot).
+        /// </summary>
+        public event Action<Tower, Transform> OnDragStarted;
+
+        /// <summary>
+        /// Sürükleme devam ederken tetiklenir: (Vector3 worldPosition).
+        /// </summary>
+        public event Action<Vector3> OnDragging;
+
+        /// <summary>
+        /// Kule yeni bir slota başarıyla yerleştiğinde tetiklenir: (Tower tower, Transform newSlot).
+        /// </summary>
+        public event Action<Tower, Transform> OnPlacedOnSlot;
+
+        /// <summary>
+        /// Kule aynı seviyedeki başka bir kule üzerine bırakılıp merge tetiklendiğinde tetiklenir: (Tower sourceTower, Tower targetTower).
+        /// </summary>
+        public event Action<Tower, Tower> OnMergeTriggered;
+
+        /// <summary>
+        /// Geçersiz yere bırakılıp eski slotuna geri döndüğünde tetiklenir.
+        /// </summary>
+        public event Action OnSnapBack;
+        #endregion
+
+        #region Properties
+        public Tower Tower => tower;
+        public Transform CurrentSlot => currentSlot;
+        public bool IsDragging => _isDragging;
+        public bool IsSnapping => _isSnapping;
+        #endregion
+
+        private void Awake()
+        {
+            if (tower == null)
+            {
+                tower = GetComponent<Tower>();
+            }
+
+            _rectTransform = GetComponent<RectTransform>();
+            _parentCanvas = GetComponentInParent<Canvas>();
+
+            _canvasGroup = GetComponent<CanvasGroup>();
+            if (_canvasGroup == null)
+            {
+                _canvasGroup = gameObject.AddComponent<CanvasGroup>();
+            }
+
+            // Standart boyut ve pivot ayarları
+            if (_rectTransform != null)
+            {
+                _rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                _rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                _rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                _rectTransform.sizeDelta = new Vector2(150f, 150f);
+            }
+        }
+
+        private void OnDisable()
+        {
+            StopSnapAnimation();
+            _isDragging = false;
+            if (_canvasGroup != null) _canvasGroup.blocksRaycasts = true;
+        }
+
+        #region EventSystems Drag & Drop
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            // EventSystems raycast yakalamasını garantiye almak için
+            StopSnapAnimation();
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            StartDragging(eventData);
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (!_isDragging) return;
+
+            // Ekran koordinatlarında doğrudan takip
+            transform.position = (Vector3)eventData.position + (Vector3)_dragOffset;
+            OnDragging?.Invoke(transform.position);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            if (_isDragging)
+            {
+                EndDragging(eventData);
+            }
+        }
+        #endregion
+
+        public void StartDragging(PointerEventData eventData = null)
+        {
+            if (tower != null && tower.HealthController != null && tower.HealthController.IsDead)
+                return;
+
+            StopSnapAnimation();
+
+            _isDragging = true;
+            _originalSlot = currentSlot;
+
+            // 1. Raycast'lerin sürüklenen kulenin arkasındaki slotlara ve kulelere ulaşabilmesi için
+            if (_canvasGroup == null) _canvasGroup = GetComponent<CanvasGroup>() ?? gameObject.AddComponent<CanvasGroup>();
+            _canvasGroup.blocksRaycasts = false;
+
+            // 2. Fiziksel collider'ı sürükleme anında geçici kapat
+            Collider2D col = GetComponent<Collider2D>();
+            if (col != null) col.enabled = false;
+
+            // 3. Viewport ve Mask kısıtlamasından kurtulmak için en üst DragLayer katmanına al
+            Transform dragLayer = GetDragLayer();
+            transform.SetParent(dragLayer, true);
+            transform.SetAsLastSibling();
+
+            // 4. Boyut ve ölçeğin bozulmasını engelle
+            transform.localScale = Vector3.one;
+            if (_rectTransform != null)
+            {
+                _rectTransform.sizeDelta = new Vector2(150f, 150f);
+            }
+
+            // 5. İşaretçi yakalama ofseti (kulenin tutulan yerinden kaymasını önler)
+            Vector2 pointerPos = eventData != null ? eventData.position : (Vector2)Input.mousePosition;
+            _dragOffset = (Vector2)transform.position - pointerPos;
+
+            OnDragStarted?.Invoke(tower, _originalSlot);
+            Debug.Log($"[{nameof(TowerMovementController)}] {gameObject.name} sürüklendi. Başlangıç Slotu: {(_originalSlot != null ? _originalSlot.name : "Yok")}");
+        }
+
+        public void EndDragging(PointerEventData eventData = null)
+        {
+            if (!_isDragging) return;
+            _isDragging = false;
+
+            Vector2 pointerPos = eventData != null ? eventData.position : (Vector2)Input.mousePosition;
+
+            // 1. En uygun hedef slotu tespit et (MergeGrid ve ActiveTowersBG dahil)
+            Transform targetSlot = FindBestSlot(pointerPos);
+            Tower targetTower = null;
+
+            if (targetSlot != null)
+            {
+                targetTower = GetTowerInSlot(targetSlot);
+            }
+
+            // 2. Raycast ve fiziksel collider'ı yeniden aktif et
+            if (_canvasGroup != null) _canvasGroup.blocksRaycasts = true;
+            Collider2D col = GetComponent<Collider2D>();
+            if (col != null) col.enabled = true;
+
+            // DURUM 1: Hedef slotta başka bir kule var -> MERGE veya SWAP
+            if (targetTower != null && targetTower != tower)
+            {
+                // Aynı seviyedeyse -> MERGE (Birleşme)
+                if (CanMergeWith(targetTower))
+                {
+                    Debug.Log($"[{nameof(TowerMovementController)}] Merge tetiklendi: {tower.name} (Tier {tower.Data?.Tier}) + {targetTower.name} (Tier {targetTower.Data?.Tier})");
+                    OnMergeTriggered?.Invoke(tower, targetTower);
+                    return;
+                }
+                else
+                {
+                    // Farklı seviyedeyse -> SWAP (İki kulenin slotlarını karşılıklı değiştir)
+                    Transform origin = _originalSlot != null ? _originalSlot : currentSlot;
+                    Transform target = targetSlot;
+
+                    if (origin != null && target != null && origin != target)
+                    {
+                        Debug.Log($"[{nameof(TowerMovementController)}] Kuleler yer değiştiriyor (Swap): {tower.name} -> {target.name}, {targetTower.name} -> {origin.name}");
+                        targetTower.MovementController.SetCurrentSlot(origin, animate: true);
+                        SetCurrentSlot(target, animate: true);
+                        OnPlacedOnSlot?.Invoke(tower, target);
+                        return;
+                    }
+                }
+            }
+
+            // DURUM 2: Hedef slot boş -> YENİ SLOTA YERLEŞ
+            if (targetSlot != null && targetSlot != currentSlot)
+            {
+                SetCurrentSlot(targetSlot, animate: true);
+                OnPlacedOnSlot?.Invoke(tower, targetSlot);
+                Debug.Log($"[{nameof(TowerMovementController)}] Kule yeni slota taşındı: {targetSlot.name}");
+                return;
+            }
+
+            // DURUM 3: Aynı slota bırakıldı veya geçersiz alan -> ESKİ SLOTA GERİ DÖN (Snap-back)
+            Transform returnSlot = _originalSlot != null ? _originalSlot : currentSlot;
+            Debug.Log($"[{nameof(TowerMovementController)}] Eski slota dönülüyor: {(returnSlot != null ? returnSlot.name : "Yok")}");
+            SetCurrentSlot(returnSlot, animate: true);
+            OnSnapBack?.Invoke();
+        }
+
+        /// <summary>
+        /// Kuleyi hedef slota bağlar ve slotun tam merkezine pürüzsüz yapıştırır.
+        /// </summary>
+        public void SetCurrentSlot(Transform slot, bool animate = true, bool snapImmediate = false)
+        {
+            if (slot == null) return;
+            StopSnapAnimation();
+
+            if (snapImmediate)
+            {
+                animate = false;
+            }
+
+            currentSlot = slot;
+            _originalSlot = slot;
+
+            // Slot altına ebeveynle
+            transform.SetParent(slot, true);
+            transform.SetAsLastSibling();
+            transform.localScale = Vector3.one;
+
+            if (_rectTransform != null)
+            {
+                _rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                _rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                _rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                _rectTransform.sizeDelta = new Vector2(150f, 150f);
+            }
+
+            if (!animate)
+            {
+                _isSnapping = false;
+                transform.localPosition = Vector3.zero;
+                if (_rectTransform != null)
+                {
+                    _rectTransform.anchoredPosition = Vector2.zero;
+                }
+            }
+            else
+            {
+                _snapCoroutine = StartCoroutine(SnapCoroutine());
+            }
+        }
+
+        /// <summary>
+        /// 120ms'lik akıcı bir Ease-Out eğrisiyle kulenin slot merkezine kaymasını sağlar.
+        /// </summary>
+        private IEnumerator SnapCoroutine()
+        {
+            _isSnapping = true;
+            Vector2 startPos = _rectTransform != null ? _rectTransform.anchoredPosition : (Vector2)transform.localPosition;
+            float elapsed = 0f;
+            float duration = Mathf.Max(0.05f, snapDuration);
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                // Ease-Out Sinüs eğrisi
+                float ease = Mathf.Sin(t * Mathf.PI * 0.5f);
+
+                if (_rectTransform != null)
+                {
+                    _rectTransform.anchoredPosition = Vector2.Lerp(startPos, Vector2.zero, ease);
+                }
+                else
+                {
+                    transform.localPosition = Vector3.Lerp(startPos, Vector3.zero, ease);
+                }
+                yield return null;
+            }
+
+            if (_rectTransform != null)
+            {
+                _rectTransform.anchoredPosition = Vector2.zero;
+            }
+            transform.localPosition = Vector3.zero;
+            _isSnapping = false;
+            _snapCoroutine = null;
+        }
+
+        private void StopSnapAnimation()
+        {
+            if (_snapCoroutine != null)
+            {
+                StopCoroutine(_snapCoroutine);
+                _snapCoroutine = null;
+            }
+            _isSnapping = false;
+        }
+
+        /// <summary>
+        /// Hem kule merkezine hem de imlece olan mesafeyi değerlendirerek MergeGrid ve ActiveTowersBG'deki en yakın slotu bulur.
+        /// </summary>
+        private Transform FindBestSlot(Vector2 pointerPos)
+        {
+            List<Transform> allSlots = GetAllCandidateSlots();
+            if (allSlots.Count == 0) return null;
+
+            Transform bestSlot = null;
+            float minDistance = float.MaxValue;
+
+            Vector2 towerScreenPos = (Vector2)transform.position;
+
+            for (int i = 0; i < allSlots.Count; i++)
+            {
+                Transform slot = allSlots[i];
+                if (slot == null) continue;
+
+                Vector2 slotScreenPos = (Vector2)slot.position;
+                float distToTower = Vector2.Distance(slotScreenPos, towerScreenPos);
+                float distToPointer = Vector2.Distance(slotScreenPos, pointerPos);
+                float effectiveDist = Mathf.Min(distToTower, distToPointer);
+
+                if (effectiveDist < minDistance)
+                {
+                    minDistance = effectiveDist;
+                    bestSlot = slot;
+                }
+            }
+
+            if (minDistance <= snapThreshold)
+            {
+                return bestSlot;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Sahnedeki tüm geçerli slotları toplar (MergeGrid slotları + ActiveTowersBG slotları).
+        /// </summary>
+        private List<Transform> GetAllCandidateSlots()
+        {
+            List<Transform> list = new List<Transform>();
+
+            // 1. GameManager içindeki GridSlots
+            if (GameManager.Instance != null && GameManager.Instance.GridSlots != null)
+            {
+                for (int i = 0; i < GameManager.Instance.GridSlots.Length; i++)
+                {
+                    Transform s = GameManager.Instance.GridSlots[i];
+                    if (s != null && !list.Contains(s))
+                    {
+                        list.Add(s);
+                    }
+                }
+            }
+
+            // 2. ActiveTowersBG altındaki slotlar
+            GameObject activeBg = GameObject.Find("ActiveTowersBG");
+            if (activeBg != null)
+            {
+                Transform[] activeChildren = activeBg.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < activeChildren.Length; i++)
+                {
+                    Transform t = activeChildren[i];
+                    if (t != activeBg.transform && t.name.IndexOf("Slot", StringComparison.OrdinalIgnoreCase) >= 0 && !list.Contains(t))
+                    {
+                        list.Add(t);
+                    }
+                }
+            }
+
+            // 3. MergeGrid altındaki tüm slotlar (yedek doğrulama)
+            GameObject mergeGrid = GameObject.Find("MergeGrid");
+            if (mergeGrid != null)
+            {
+                Transform[] gridChildren = mergeGrid.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < gridChildren.Length; i++)
+                {
+                    Transform t = gridChildren[i];
+                    if (t != mergeGrid.transform && t.name.IndexOf("Slot", StringComparison.OrdinalIgnoreCase) >= 0 && !list.Contains(t))
+                    {
+                        list.Add(t);
+                    }
+                }
+            }
+
+            return list;
+        }
+
+        /// <summary>
+        /// Belirtilen slot içinde oturan kuleyi döner.
+        /// </summary>
+        private Tower GetTowerInSlot(Transform slot)
+        {
+            if (slot == null) return null;
+            Tower[] towers = slot.GetComponentsInChildren<Tower>(true);
+            for (int i = 0; i < towers.Length; i++)
+            {
+                if (towers[i] != tower && towers[i].gameObject.activeInHierarchy)
+                {
+                    return towers[i];
+                }
+            }
+            return null;
+        }
+
+        private bool CanMergeWith(Tower otherTower)
+        {
+            if (otherTower == null || tower == null) return false;
+            if (tower.Data != null && otherTower.Data != null)
+            {
+                return tower.Data.Tier == otherTower.Data.Tier;
+            }
+
+            return string.Equals(gameObject.name, otherTower.gameObject.name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Sürükleme anında kulenin diğer tüm UI'ların üzerinde görünmesini sağlayan üst katmanı döner.
+        /// </summary>
+        private Transform GetDragLayer()
+        {
+            if (_parentCanvas == null)
+            {
+                _parentCanvas = GetComponentInParent<Canvas>();
+            }
+
+            if (_parentCanvas == null)
+            {
+                GameObject canvasObj = GameObject.Find("GameplayCanvas");
+                if (canvasObj != null)
+                {
+                    _parentCanvas = canvasObj.GetComponent<Canvas>();
+                }
+            }
+
+            if (_parentCanvas == null) return transform.root;
+
+            Transform dl = _parentCanvas.transform.Find("DragLayer");
+            if (dl == null)
+            {
+                GameObject dlObj = new GameObject("DragLayer", typeof(RectTransform));
+                dl = dlObj.transform;
+                dl.SetParent(_parentCanvas.transform, false);
+                RectTransform rt = dlObj.GetComponent<RectTransform>();
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.sizeDelta = Vector2.zero;
+                rt.anchoredPosition = Vector2.zero;
+            }
+            dl.SetAsLastSibling();
+            return dl;
+        }
+    }
+}

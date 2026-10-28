@@ -48,8 +48,8 @@ namespace Game
 
         public int CurrentTowerIndex => _currentTowerIndex;
         public int CurrentEnemyIndex => _currentEnemyIndex;
-        public int TotalTowersCount => (gameplayData != null && gameplayData.Towers != null) ? gameplayData.Towers.Count : 0;
-        public int TotalEnemiesCount => (gameplayData != null && gameplayData.Enemies != null) ? gameplayData.Enemies.Count : 0;
+        public int TotalTowersCount => gameplayData != null ? gameplayData.TowerCount : 0;
+        public int TotalEnemiesCount => gameplayData != null ? gameplayData.EnemyCount : 0;
         public bool IsSpawningTowers => _towerSpawnCoroutine != null;
         public bool IsSpawningEnemies => _enemySpawnCoroutine != null;
         #endregion
@@ -143,6 +143,38 @@ namespace Game
 
                 gridSlots = foundSlots.ToArray();
             }
+        }
+
+        /// <summary>
+        /// Sahnedeki tüm geçerli slotları (MergeGrid ve ActiveSlots dahil) döner.
+        /// </summary>
+        public List<Transform> GetAllAvailableSlots()
+        {
+            List<Transform> list = new List<Transform>();
+            if (gridSlots != null)
+            {
+                for (int i = 0; i < gridSlots.Length; i++)
+                {
+                    if (gridSlots[i] != null && !list.Contains(gridSlots[i]))
+                        list.Add(gridSlots[i]);
+                }
+            }
+
+            GameObject activeBg = GameObject.Find("ActiveTowersBG");
+            if (activeBg != null)
+            {
+                Transform[] activeChildren = activeBg.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < activeChildren.Length; i++)
+                {
+                    Transform t = activeChildren[i];
+                    if (t != activeBg.transform && t.name.IndexOf("Slot", StringComparison.OrdinalIgnoreCase) >= 0 && !list.Contains(t))
+                    {
+                        list.Add(t);
+                    }
+                }
+            }
+
+            return list;
         }
 
 #if UNITY_EDITOR
@@ -338,9 +370,10 @@ namespace Game
                 return null;
             }
 
-            if (_currentTowerIndex >= gameplayData.Towers.Count)
+            int targetCount = gameplayData.TowerCount;
+            if (_currentTowerIndex >= targetCount)
             {
-                Debug.LogWarning($"[{nameof(GameManager)}] Tüm kuleler oluşturuldu ({_currentTowerIndex}/{gameplayData.Towers.Count}). Sıradaki kule yok!");
+                Debug.LogWarning($"[{nameof(GameManager)}] Tüm kuleler oluşturuldu ({_currentTowerIndex}/{targetCount}). Sıradaki kule yok!");
                 return null;
             }
 
@@ -348,9 +381,9 @@ namespace Game
             if (tower != null)
             {
                 _currentTowerIndex++;
-                OnTowerSpawnProgress?.Invoke(_currentTowerIndex, gameplayData.Towers.Count);
+                OnTowerSpawnProgress?.Invoke(_currentTowerIndex, targetCount);
 
-                if (_currentTowerIndex >= gameplayData.Towers.Count)
+                if (_currentTowerIndex >= targetCount)
                 {
                     OnAllTowersSpawned?.Invoke();
                 }
@@ -369,13 +402,14 @@ namespace Game
                 return null;
             }
 
-            if (index < 0 || index >= gameplayData.Towers.Count)
+            int targetCount = gameplayData.TowerCount;
+            if (index < 0 || index >= targetCount)
             {
-                Debug.LogWarning($"[{nameof(GameManager)}] Geçersiz kule indeksi: {index}. Toplam kule sayısı: {gameplayData.Towers.Count}");
+                Debug.LogWarning($"[{nameof(GameManager)}] Geçersiz kule indeksi: {index}. Seviye kule hedef sayısı: {targetCount}");
                 return null;
             }
 
-            TowerSpawnData spawnData = gameplayData.Towers[index];
+            TowerSpawnData spawnData = gameplayData.GetTowerSpawnData(index);
             if (spawnData == null)
             {
                 Debug.LogWarning($"[{nameof(GameManager)}] İndeks {index} altındaki TowerSpawnData null!");
@@ -416,7 +450,7 @@ namespace Game
             if (tower != null)
             {
                 OnTowerSpawned?.Invoke(tower);
-                Debug.Log($"[{nameof(GameManager)}] Sıralı kule oluşturuldu [{index + 1}/{gameplayData.Towers.Count}]: {(dataSO != null ? dataSO.name : "İsimsiz SO")} -> Slot: {targetSlot.name}");
+                Debug.Log($"[{nameof(GameManager)}] Sıralı kule oluşturuldu [{index + 1}/{targetCount}]: {(dataSO != null ? dataSO.name : "İsimsiz SO")} -> Slot: {targetSlot.name}");
             }
             return tower;
         }
@@ -432,8 +466,9 @@ namespace Game
                 return new List<Tower>();
             }
 
-            List<Tower> createdTowers = new List<Tower>(gameplayData.Towers.Count);
-            for (int i = 0; i < gameplayData.Towers.Count; i++)
+            int targetCount = gameplayData.TowerCount;
+            List<Tower> createdTowers = new List<Tower>(targetCount);
+            for (int i = 0; i < targetCount; i++)
             {
                 Tower tower = CreateTowerAtIndex(i);
                 if (tower != null)
@@ -442,7 +477,7 @@ namespace Game
                 }
             }
 
-            _currentTowerIndex = gameplayData.Towers.Count;
+            _currentTowerIndex = targetCount;
             OnAllTowersSpawned?.Invoke();
             return createdTowers;
         }
@@ -468,19 +503,20 @@ namespace Game
                 yield break;
             }
 
-            for (int i = 0; i < gameplayData.Towers.Count; i++)
+            int targetCount = gameplayData.TowerCount;
+            for (int i = 0; i < targetCount; i++)
             {
                 CreateTowerAtIndex(i);
                 _currentTowerIndex = i + 1;
-                OnTowerSpawnProgress?.Invoke(_currentTowerIndex, gameplayData.Towers.Count);
+                OnTowerSpawnProgress?.Invoke(_currentTowerIndex, targetCount);
 
-                if (i < gameplayData.Towers.Count - 1 && interval > 0f)
+                if (i < targetCount - 1 && interval > 0f)
                 {
                     yield return new WaitForSeconds(interval);
                 }
             }
 
-            _currentTowerIndex = gameplayData.Towers.Count;
+            _currentTowerIndex = targetCount;
             _towerSpawnCoroutine = null;
             OnAllTowersSpawned?.Invoke();
         }
@@ -499,9 +535,10 @@ namespace Game
                 return null;
             }
 
-            if (_currentEnemyIndex >= gameplayData.Enemies.Count)
+            int targetCount = gameplayData.EnemyCount;
+            if (_currentEnemyIndex >= targetCount)
             {
-                Debug.LogWarning($"[{nameof(GameManager)}] Tüm düşmanlar oluşturuldu ({_currentEnemyIndex}/{gameplayData.Enemies.Count}). Sıradaki düşman yok!");
+                Debug.LogWarning($"[{nameof(GameManager)}] Tüm düşmanlar oluşturuldu ({_currentEnemyIndex}/{targetCount}). Sıradaki düşman yok!");
                 return null;
             }
 
@@ -509,9 +546,9 @@ namespace Game
             if (enemy != null)
             {
                 _currentEnemyIndex++;
-                OnEnemySpawnProgress?.Invoke(_currentEnemyIndex, gameplayData.Enemies.Count);
+                OnEnemySpawnProgress?.Invoke(_currentEnemyIndex, targetCount);
 
-                if (_currentEnemyIndex >= gameplayData.Enemies.Count)
+                if (_currentEnemyIndex >= targetCount)
                 {
                     OnAllEnemiesSpawned?.Invoke();
                 }
@@ -530,13 +567,14 @@ namespace Game
                 return null;
             }
 
-            if (index < 0 || index >= gameplayData.Enemies.Count)
+            int targetCount = gameplayData.EnemyCount;
+            if (index < 0 || index >= targetCount)
             {
-                Debug.LogWarning($"[{nameof(GameManager)}] Geçersiz düşman indeksi: {index}. Toplam düşman sayısı: {gameplayData.Enemies.Count}");
+                Debug.LogWarning($"[{nameof(GameManager)}] Geçersiz düşman indeksi: {index}. Seviye düşman hedef sayısı: {targetCount}");
                 return null;
             }
 
-            EnemySpawnData spawnData = gameplayData.Enemies[index];
+            EnemySpawnData spawnData = gameplayData.GetEnemySpawnData(index);
             if (spawnData == null)
             {
                 Debug.LogWarning($"[{nameof(GameManager)}] İndeks {index} altındaki EnemySpawnData null!");
@@ -564,7 +602,7 @@ namespace Game
             if (enemy != null)
             {
                 OnEnemySpawned?.Invoke(enemy);
-                Debug.Log($"[{nameof(GameManager)}] Sıralı düşman oluşturuldu [{index + 1}/{gameplayData.Enemies.Count}]: {(dataSO != null ? dataSO.name : "İsimsiz SO")} -> Pozisyon: {spawnPosition}");
+                Debug.Log($"[{nameof(GameManager)}] Sıralı düşman oluşturuldu [{index + 1}/{targetCount}]: {(dataSO != null ? dataSO.name : "İsimsiz SO")} -> Pozisyon: {spawnPosition}");
             }
             return enemy;
         }
@@ -580,8 +618,9 @@ namespace Game
                 return new List<Enemy>();
             }
 
-            List<Enemy> createdEnemies = new List<Enemy>(gameplayData.Enemies.Count);
-            for (int i = 0; i < gameplayData.Enemies.Count; i++)
+            int targetCount = gameplayData.EnemyCount;
+            List<Enemy> createdEnemies = new List<Enemy>(targetCount);
+            for (int i = 0; i < targetCount; i++)
             {
                 Enemy enemy = CreateEnemyAtIndex(i);
                 if (enemy != null)
@@ -590,7 +629,7 @@ namespace Game
                 }
             }
 
-            _currentEnemyIndex = gameplayData.Enemies.Count;
+            _currentEnemyIndex = targetCount;
             OnAllEnemiesSpawned?.Invoke();
             return createdEnemies;
         }
@@ -616,15 +655,22 @@ namespace Game
                 yield break;
             }
 
+            int targetCount = gameplayData.EnemyCount;
+            int templateCount = gameplayData.Enemies.Count > 0 ? gameplayData.Enemies.Count : 1;
+            float lastTemplateDelay = gameplayData.Enemies.Count > 0 ? gameplayData.Enemies[gameplayData.Enemies.Count - 1].SpawnDelay : 0f;
             float previousDelay = 0f;
-            for (int i = 0; i < gameplayData.Enemies.Count; i++)
+
+            for (int i = 0; i < targetCount; i++)
             {
-                EnemySpawnData spawnData = gameplayData.Enemies[i];
+                EnemySpawnData spawnData = gameplayData.GetEnemySpawnData(i);
                 float waitTime = defaultInterval;
 
                 if (useConfiguredDelays && spawnData != null)
                 {
-                    float targetDelay = spawnData.SpawnDelay;
+                    int cycle = templateCount > 0 ? (i / templateCount) : 0;
+                    float cycleBaseTime = cycle * (lastTemplateDelay + defaultInterval);
+                    float targetDelay = spawnData.SpawnDelay + cycleBaseTime;
+
                     waitTime = Mathf.Max(0f, targetDelay - previousDelay);
                     previousDelay = targetDelay;
                 }
@@ -636,12 +682,88 @@ namespace Game
 
                 CreateEnemyAtIndex(i);
                 _currentEnemyIndex = i + 1;
-                OnEnemySpawnProgress?.Invoke(_currentEnemyIndex, gameplayData.Enemies.Count);
+                OnEnemySpawnProgress?.Invoke(_currentEnemyIndex, targetCount);
             }
 
-            _currentEnemyIndex = gameplayData.Enemies.Count;
+            _currentEnemyIndex = targetCount;
             _enemySpawnCoroutine = null;
             OnAllEnemiesSpawned?.Invoke();
+        }
+        #endregion
+
+        #region Tower Merge System
+        /// <summary>
+        /// İki kuleyi birleştirerek bir üst seviye (Tier + 1) kuleye dönüştürür.
+        /// Kaynak kule yok edilir, hedef slotta yeni üst seviye kule oluşturulur.
+        /// </summary>
+        public Tower MergeTowers(Tower source, Tower target)
+        {
+            if (source == null || target == null)
+            {
+                Debug.LogWarning($"[{nameof(GameManager)}] Merge başarısız: Kule referansları null.");
+                return null;
+            }
+
+            if (source == target)
+            {
+                return null;
+            }
+
+            int currentTier = source.Data != null ? source.Data.Tier : 1;
+            int nextTier = currentTier + 1;
+
+            Transform targetSlot = target.MovementController != null ? target.MovementController.CurrentSlot : target.transform.parent;
+
+            Debug.Log($"[{nameof(GameManager)}] Merge işlemi uygulanıyor: Tier {currentTier} + Tier {currentTier} -> Tier {nextTier} @ Slot: {(targetSlot != null ? targetSlot.name : "Yok")}");
+
+            // Üst seviye için TowerDataSO ve Prefab bulma
+            TowerDataSO nextDataSO = null;
+            GameObject nextPrefab = null;
+
+            if (gameplayData != null && gameplayData.Towers != null)
+            {
+                // Towers listesinde bir sonraki tier verisini bul
+                for (int i = 0; i < gameplayData.Towers.Count; i++)
+                {
+                    TowerSpawnData tsd = gameplayData.Towers[i];
+                    if (tsd != null && tsd.DataSO != null && tsd.DataSO.Data != null && tsd.DataSO.Data.Tier == nextTier)
+                    {
+                        nextDataSO = tsd.DataSO;
+                        nextPrefab = tsd.Prefab;
+                        break;
+                    }
+                }
+            }
+
+            // Fallback: Resources altından doğrudan yükleme dene
+            if (nextDataSO == null)
+            {
+                nextDataSO = Resources.Load<TowerDataSO>($"ScriptableObjects/Towers/TowerData_{nextTier:D2}");
+            }
+
+            if (nextPrefab == null)
+            {
+                nextPrefab = Resources.Load<GameObject>($"Prefabs/Towers/Tower{nextTier}_Prefab");
+            }
+
+            if (nextPrefab == null)
+            {
+                nextPrefab = GetTowerPrefab();
+            }
+
+            // Eski kuleleri sahneden ve factory listesinden temizle
+            Destroy(source.gameObject);
+            Destroy(target.gameObject);
+
+            // Yeni üst seviye kuleyi hedef slot üzerinde oluştur
+            Tower mergedTower = GameFactory.CreateTower(nextPrefab, nextDataSO, targetSlot);
+            if (mergedTower != null)
+            {
+                OnTowerSpawned?.Invoke(mergedTower);
+                Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}) oluşturuldu!");
+            }
+
+            return mergedTower;
         }
         #endregion
     }
