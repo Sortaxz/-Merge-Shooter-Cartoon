@@ -36,7 +36,7 @@ namespace Game
         #region Runtime State
         private bool _isDragging;
         private bool _isSnapping;
-        private Vector2 _dragOffset;
+        private Vector3 _dragWorldOffset;
         private Transform _originalSlot;
         private Canvas _parentCanvas;
         private RectTransform _rectTransform;
@@ -127,9 +127,12 @@ namespace Game
         {
             if (!_isDragging) return;
 
-            // Ekran koordinatlarında doğrudan takip
-            transform.position = (Vector3)eventData.position + (Vector3)_dragOffset;
-            OnDragging?.Invoke(transform.position);
+            Camera cam = GetEventCamera(eventData);
+            if (RectTransformUtility.ScreenPointToWorldPointInRectangle(_rectTransform, eventData.position, cam, out Vector3 worldPoint))
+            {
+                transform.position = worldPoint + _dragWorldOffset;
+                OnDragging?.Invoke(transform.position);
+            }
         }
 
         public void OnEndDrag(PointerEventData eventData)
@@ -173,7 +176,16 @@ namespace Game
 
             // 5. İşaretçi yakalama ofseti (kulenin tutulan yerinden kaymasını önler)
             Vector2 pointerPos = eventData != null ? eventData.position : (Vector2)Input.mousePosition;
-            _dragOffset = (Vector2)transform.position - pointerPos;
+            Camera cam = GetEventCamera(eventData);
+
+            if (RectTransformUtility.ScreenPointToWorldPointInRectangle(_rectTransform, pointerPos, cam, out Vector3 worldPoint))
+            {
+                _dragWorldOffset = transform.position - worldPoint;
+            }
+            else
+            {
+                _dragWorldOffset = Vector3.zero;
+            }
 
             OnDragStarted?.Invoke(tower, _originalSlot);
             Debug.Log($"[{nameof(TowerMovementController)}] {gameObject.name} sürüklendi. Başlangıç Slotu: {(_originalSlot != null ? _originalSlot.name : "Yok")}");
@@ -264,6 +276,10 @@ namespace Game
             transform.SetAsLastSibling();
             transform.localScale = Vector3.one;
 
+            // Z derinliğini UI düzlemine sıfırla
+            Vector3 curLocal = transform.localPosition;
+            transform.localPosition = new Vector3(curLocal.x, curLocal.y, 0f);
+
             if (_rectTransform != null)
             {
                 _rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
@@ -342,17 +358,19 @@ namespace Game
             List<Transform> allSlots = GetAllCandidateSlots();
             if (allSlots.Count == 0) return null;
 
+            Camera cam = GetEventCamera();
+
             Transform bestSlot = null;
             float minDistance = float.MaxValue;
 
-            Vector2 towerScreenPos = (Vector2)transform.position;
+            Vector2 towerScreenPos = RectTransformUtility.WorldToScreenPoint(cam, transform.position);
 
             for (int i = 0; i < allSlots.Count; i++)
             {
                 Transform slot = allSlots[i];
                 if (slot == null) continue;
 
-                Vector2 slotScreenPos = (Vector2)slot.position;
+                Vector2 slotScreenPos = RectTransformUtility.WorldToScreenPoint(cam, slot.position);
                 float distToTower = Vector2.Distance(slotScreenPos, towerScreenPos);
                 float distToPointer = Vector2.Distance(slotScreenPos, pointerPos);
                 float effectiveDist = Mathf.Min(distToTower, distToPointer);
@@ -367,6 +385,35 @@ namespace Game
             if (minDistance <= snapThreshold)
             {
                 return bestSlot;
+            }
+
+            return null;
+        }
+
+        private Camera GetEventCamera(PointerEventData eventData = null)
+        {
+            if (eventData != null && eventData.pressEventCamera != null)
+            {
+                return eventData.pressEventCamera;
+            }
+
+            if (_parentCanvas == null)
+            {
+                _parentCanvas = GetComponentInParent<Canvas>();
+            }
+
+            if (_parentCanvas == null)
+            {
+                GameObject canvasObj = GameObject.Find("GameplayCanvas");
+                if (canvasObj != null)
+                {
+                    _parentCanvas = canvasObj.GetComponent<Canvas>();
+                }
+            }
+
+            if (_parentCanvas != null && _parentCanvas.renderMode != RenderMode.ScreenSpaceOverlay)
+            {
+                return _parentCanvas.worldCamera != null ? _parentCanvas.worldCamera : Camera.main;
             }
 
             return null;

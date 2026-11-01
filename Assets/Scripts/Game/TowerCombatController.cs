@@ -16,6 +16,16 @@ namespace Game
         [SerializeField] private Tower tower;
         [Tooltip("Merminin çıkış noktası. Boş bırakılırsa kulenin kendi transform pozisyonu kullanılır.")]
         [SerializeField] private Transform firePoint;
+        [Tooltip("Kulenin LineRenderer tabanlı mermi ışını (Bullet Stream) görsel efekt bileşeni.")]
+        [SerializeField] private TowerBeamEffect beamEffect;
+        [Tooltip("Editor'de menzil çemberini göster (Debug).")]
+        [SerializeField] private bool showRangeGizmo = false;
+
+        [Header("Görsel Işın Ayarları")]
+        [Tooltip("Işının sadece aktif savaş slotunda (ActiveTowersBG) mı yoksa her zaman mı görüneceğini belirler.")]
+        [SerializeField] private bool onlyFireInActiveSlot = false;
+        [Tooltip("Işının sadece menzilde hedef varken mi yoksa savaş slotundayken sürekli mi akacağını belirler.")]
+        [SerializeField] private bool requireTargetInRange = false;
 
         [Header("Hedefleme Katmanı & Ayarları")]
         [Tooltip("Düşmanların tespit edileceği fiziksel katman (LayerMask).")]
@@ -58,6 +68,7 @@ namespace Game
 
         #region Properties
         public Tower Tower => tower;
+        public TowerBeamEffect BeamEffect => beamEffect;
         public Enemy CurrentTarget => _currentTarget;
         public int CurrentAmmo => _currentAmmo;
         public bool IsReloading => _isReloading;
@@ -77,7 +88,13 @@ namespace Game
 
             if (firePoint == null)
             {
-                firePoint = transform;
+                Transform found = transform.Find("BeamEffect") ?? transform.Find("FirePoint");
+                firePoint = found != null ? found : transform;
+            }
+
+            if (beamEffect == null)
+            {
+                beamEffect = GetComponentInChildren<TowerBeamEffect>(true);
             }
         }
 
@@ -93,18 +110,61 @@ namespace Game
 
             // Kule ölü ise işlem yapma
             if (tower.HealthController != null && tower.HealthController.IsDead)
+            {
+                if (beamEffect != null) beamEffect.SetBeamVisible(false);
                 return;
+            }
 
-            // Kule sürükleniyorken ateş etme
-            if (tower.MovementController != null && tower.MovementController.IsDragging)
+            // Kule sürükleniyorken veya slota yerleşiyorken ateş etme ve ışını gizle
+            if (tower.MovementController != null && (tower.MovementController.IsDragging || tower.MovementController.IsSnapping))
+            {
+                if (beamEffect != null) beamEffect.SetBeamVisible(false);
                 return;
+            }
+
+            // Savaş slotu kontrolü (onlyFireInActiveSlot true ise sadece ActiveTowersBG üzerindeki kuleler savaşır)
+            if (onlyFireInActiveSlot && !IsInActiveCombatSlot())
+            {
+                if (beamEffect != null) beamEffect.SetBeamVisible(false);
+                return;
+            }
 
             UpdateTarget();
 
-            if (_currentTarget != null && !_isReloading)
+            // Savaş modundayken mermi ışınını aktif tut ve hedefi güncelle
+            bool shouldShowBeam = (!requireTargetInRange || _currentTarget != null) && !_isReloading && _currentAmmo > 0;
+            if (beamEffect != null)
+            {
+                beamEffect.SetBeamVisible(shouldShowBeam);
+                beamEffect.UpdateTarget(_currentTarget);
+            }
+
+            if (!_isReloading && _currentTarget != null)
             {
                 TryFire();
             }
+        }
+
+        /// <summary>
+        /// Kulenin aktif savaş hattında (ActiveTowersBG) olup olmadığını kontrol eder.
+        /// </summary>
+        public bool IsInActiveCombatSlot()
+        {
+            Transform current = tower != null && tower.MovementController != null && tower.MovementController.CurrentSlot != null
+                ? tower.MovementController.CurrentSlot
+                : transform.parent;
+
+            while (current != null)
+            {
+                if (current.name.IndexOf("ActiveTowers", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    current.name.IndexOf("ActiveSlot", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+                current = current.parent;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -127,6 +187,12 @@ namespace Game
             {
                 StopCoroutine(_reloadCoroutine);
                 _reloadCoroutine = null;
+            }
+
+            if (beamEffect != null)
+            {
+                bool shouldShow = (!onlyFireInActiveSlot || IsInActiveCombatSlot()) && (!requireTargetInRange || _currentTarget != null);
+                beamEffect.SetBeamVisible(shouldShow);
             }
         }
 
@@ -358,6 +424,11 @@ namespace Game
             if (_isReloading)
                 return;
 
+            if (beamEffect != null)
+            {
+                beamEffect.SetBeamVisible(false);
+            }
+
             if (_reloadCoroutine != null)
             {
                 StopCoroutine(_reloadCoroutine);
@@ -386,7 +457,8 @@ namespace Game
 #if UNITY_EDITOR
         private void OnDrawGizmosSelected()
         {
-            Gizmos.color = Color.yellow;
+            if (!showRangeGizmo) return;
+            Gizmos.color = new Color(1f, 1f, 0f, 0.25f);
             Gizmos.DrawWireSphere(transform.position, AttackRange);
         }
 #endif

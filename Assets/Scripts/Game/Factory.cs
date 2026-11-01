@@ -49,9 +49,13 @@ namespace Game
             T component = instance.GetComponent<T>();
             if (component == null)
             {
-                Debug.LogError($"[{nameof(Factory<T>)}] '{prefabName}' prefab nesnesi üzerinde '{typeof(T).Name}' bileşeni bulunamadı! Oluşturulan artık GameObject yok ediliyor.");
-                Object.Destroy(instance);
-                return null;
+                component = instance.GetComponentInChildren<T>(true);
+            }
+
+            if (component == null)
+            {
+                component = instance.AddComponent<T>();
+                Debug.LogWarning($"[{nameof(Factory<T>)}] '{prefabName}' prefab nesnesi üzerinde '{typeof(T).Name}' bileşeni bulunamadığından dinamik olarak eklendi.");
             }
             return component;
         }

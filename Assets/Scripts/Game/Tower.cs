@@ -28,6 +28,7 @@ namespace Game
         public TowerData Data => data;
         public TowerHealthController HealthController => healthController;
         public TowerCombatController CombatController => combatController;
+        public TowerBeamEffect BeamEffect => combatController != null ? combatController.BeamEffect : null;
         public TowerMovementController MovementController => movementController;
         public TowerUpgradeController UpgradeController => upgradeController;
         #endregion
@@ -35,6 +36,33 @@ namespace Game
         private void Awake()
         {
             EnsureControllers();
+            if (data == null)
+            {
+                int tier = 1;
+                System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(gameObject.name, @"Tower(\d+)");
+                if (match.Success)
+                {
+                    int.TryParse(match.Groups[1].Value, out tier);
+                }
+                TowerDataSO so = Resources.Load<TowerDataSO>($"ScriptableObjects/Towers/TowerData_{tier:D2}");
+                if (so != null)
+                {
+                    data = so.GetClonedData();
+                }
+                else
+                {
+                    data = new TowerData
+                    {
+                        EntityName = $"Tower {tier}",
+                        MaxHealth = 100f,
+                        CurrentHealth = 100f,
+                        Damage = 10f,
+                        AttackRange = 3f,
+                        FireRate = 1f,
+                        Tier = tier
+                    };
+                }
+            }
             Debug.Log($"[{nameof(Tower)}] '{gameObject.name}' objesi oluşturuldu!");
         }
 
