@@ -37,8 +37,8 @@ namespace Game
         [Range(1f, 30f)]
         [SerializeField] private float scrollSpeed = 6.5f;
 
-        [Tooltip("Mermiler arasındaki dikey piksel mesafesi (yaklaşık 130-150 piksel aralık)")]
-        [SerializeField] private float bulletSpacing = 140f;
+        [Tooltip("Mermiler arasındaki dikey piksel mesafesi (2. görseldeki gibi akıcı damla aralığı ~75px)")]
+        [SerializeField] private float bulletSpacing = 75f;
 
         [Tooltip("Mermi dokusu (Assets/Picture/Bullets/2.png veya 1.png)")]
         [SerializeField] private Texture2D bulletTexture;
@@ -138,10 +138,8 @@ namespace Game
 
             if (lineRenderer != null)
             {
-                if (lineRenderer.textureScale == Vector2.one || lineRenderer.textureScale == Vector2.zero)
-                {
-                    lineRenderer.textureScale = new Vector2(1.84f, 0.43f);
-                }
+                lineRenderer.textureMode = LineTextureMode.Stretch;
+                lineRenderer.textureScale = Vector2.one;
 
                 Material targetMat = _materialInstance != null ? _materialInstance : lineRenderer.sharedMaterial;
                 if (targetMat != null)
@@ -323,10 +321,10 @@ namespace Game
         {
             if (lr == null) return;
 
-            // Canvas ve Tower ile tam orantılı çalışması için Local Space ve Tile kullanılır
+            // Canvas ve Tower ile tam orantılı çalışması için Local Space ve Stretch kullanılır
             lr.useWorldSpace = false;
             lr.positionCount = 2;
-            lr.textureMode = LineTextureMode.Tile;
+            lr.textureMode = LineTextureMode.Stretch;
             lr.alignment = LineAlignment.View;
             lr.sortingOrder = sortingOrder;
             lr.sortingLayerName = "Default";
@@ -338,12 +336,7 @@ namespace Game
             lr.receiveShadows = false;
             lr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
             lr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
-
-            // En iyi damla mermi en/boy oranı: 1.84 dikey tekrar çarpanı, 0.43 yatay damla genişliği
-            if (lr.textureScale == Vector2.one || lr.textureScale == Vector2.zero)
-            {
-                lr.textureScale = new Vector2(1.84f, 0.43f);
-            }
+            lr.textureScale = Vector2.one;
 
             // Malzeme oluşturma
             if (matInstance == null)
@@ -649,7 +642,7 @@ namespace Game
                 {
                     _materialInstance.SetFloat(PropScrollSpeed, scrollSpeed);
                 }
-                _materialInstance.mainTextureScale = new Vector2(1f, tiling);
+                _materialInstance.mainTextureScale = Vector2.one;
             }
 
             if (!isDualBeam)

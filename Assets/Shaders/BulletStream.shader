@@ -74,7 +74,7 @@ Shader "Custom/BulletStream"
                 // i.texcoord.y: hat genişliği boyunca (0..1)
                 // 2.png damla mermisi dikey eksendedir (X: en, Y: boy ucu yukarı)
                 float2 uv;
-                uv.x = i.texcoord.y;
+                uv.x = saturate(i.texcoord.y);
                 uv.y = (i.texcoord.x * _Tiling) - (_Time.y * _ScrollSpeed + _UvOffset);
 
                 half4 tex = tex2D(_MainTex, uv);

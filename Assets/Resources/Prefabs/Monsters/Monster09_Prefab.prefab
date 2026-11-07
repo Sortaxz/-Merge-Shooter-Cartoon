@@ -12,6 +12,11 @@ GameObject:
   - component: {fileID: 6731268315706091535}
   - component: {fileID: 6087154596508441606}
   - component: {fileID: 3892925735681926411}
+  - component: {fileID: 5527412627758744955}
+  - component: {fileID: 5527412627758744965}
+  - component: {fileID: 5527412627758744975}
+  - component: {fileID: 5527412627758744985}
+  - component: {fileID: 5527412627758744995}
   m_Layer: 0
   m_Name: Monster09_Prefab
   m_TagString: Untagged
@@ -128,3 +133,103 @@ PolygonCollider2D:
       - {x: 0.58778536, y: -0.80901694}
       - {x: 0.9510565, y: 0.30901712}
   m_UseDelaunayMesh: 1
+--- !u!114 &5527412627758744955
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5527412627758744945}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a231b5cd75484e61b8ca439e111d40f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game.Enemy
+  data:
+    id: 
+    entityName: 
+    maxHealth: 0
+    currentHealth: 0
+    armor: 0
+    blockChance: 0
+    moveSpeed: 2
+    damage: 5
+    attackRange: 2
+    fireRate: 1
+    magazineCapacity: 5
+    reloadDuration: 2
+    goldReward: 10
+    scoreReward: 50
+  healthController: {fileID: 5527412627758744965}
+  movementController: {fileID: 5527412627758744975}
+  combatController: {fileID: 5527412627758744985}
+  visualController: {fileID: 5527412627758744995}
+--- !u!114 &5527412627758744965
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5527412627758744945}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 29f284305272403cb938258620e64865, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game.EnemyHealthController
+  enemy: {fileID: 5527412627758744955}
+--- !u!114 &5527412627758744975
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5527412627758744945}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eb6837cd16054d73860bb1e20733a8d0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game.EnemyMovementController
+  enemy: {fileID: 5527412627758744955}
+  moveDirection: {x: 0, y: -1, z: 0}
+  speedMultiplier: 100
+  stoppingDistance: 150
+--- !u!114 &5527412627758744985
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5527412627758744945}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 40ef884fa05f45baaa3e2313770555fc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game.EnemyCombatController
+  enemy: {fileID: 5527412627758744955}
+  towerLayer:
+    serializedVersion: 2
+    m_Bits: 4294967295
+--- !u!114 &5527412627758744995
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5527412627758744945}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e2785cf7d89a4a3aa52b4ebd04244034, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game.EnemyVisualController
+  enemy: {fileID: 5527412627758744955}
+  enemyImage: {fileID: 6087154596508441606}
+  enemyCollider: {fileID: 3892925735681926411}
+  autoCreateHealthBar: 1
+  healthBarOffset: {x: 0, y: 65}
+  healthBarSize: {x: 80, y: 12}
+  hpBarBackground: {fileID: 0}
+  hpBarForeground: {fileID: 0}
+  damageFlashColor: {r: 1, g: 0.3, b: 0.3, a: 1}
+  flashDuration: 0.08
+  deathAnimFps: 25
+  deathFrames: []

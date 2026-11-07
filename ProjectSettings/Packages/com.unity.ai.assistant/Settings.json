@@ -1,6 +1,6 @@
 {
     "CustomInstructionsGUID": "2f75f6b1de1ab44b48516fab2dd7d18f",
-    "CheckpointEnabled": false,
+    "CheckpointEnabled": true,
     "GitInstanceTypeValue": 0,
     "CustomGitPath": "",
     "CheckpointRetentionWeeks": 2,

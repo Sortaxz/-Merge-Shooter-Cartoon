@@ -352,6 +352,194 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
 
 ---
 
+---
+
+### 🛠️ [GELİŞTİRME]: Enemy Modüler Kontrolcü Mimarisi, Can Barı, Ölüm FX ve Prefab Entegrasyonu
+* **Tarih & Saat:** 2026-11-03 21:58:00 (GMT+3)
+* **İlgili Dosyalar:**
+  * [Assets/Scripts/Game/Enemy.cs](Assets/Scripts/Game/Enemy.cs)
+  * [Assets/Scripts/Game/EnemyHealthController.cs](Assets/Scripts/Game/EnemyHealthController.cs)
+  * [Assets/Scripts/Game/EnemyMovementController.cs](Assets/Scripts/Game/EnemyMovementController.cs)
+  * [Assets/Scripts/Game/EnemyCombatController.cs](Assets/Scripts/Game/EnemyCombatController.cs)
+  * [Assets/Scripts/Game/EnemyVisualController.cs](Assets/Scripts/Game/EnemyVisualController.cs)
+  * [Assets/Scripts/Game/TowerCombatController.cs](Assets/Scripts/Game/TowerCombatController.cs)
+  * [Assets/Resources/Prefabs/Monsters/Monster01_Prefab.prefab ... Monster10_Prefab.prefab](Assets/Resources/Prefabs/Monsters/)
+* **Açıklama / İhtiyaç:** Kule sisteminde başarıyla uygulanan Modüler Mimari ve Facade tasarım deseninin (SRP) düşman sistemine de kazandırılması; düşmanların zırh ve bloklama hesapları ile hasar alması, kule hattına yürümesi/durması, kulelere saldırması, başlarının üzerinde dinamik can barı (Health Bar) gösterilmesi, hasar flaşı ve öldüklerinde 20 karelik patlama efektinin (Death FX) oynatılması.
+* **Uygulanan Çözüm / Yenilik:**
+  * **EnemyHealthController:** Can (CurrentHealth, MaxHealth), zırh (Armor), savuşturma (BlockChance) yönetimi kuruldu. Bloklama (% kaçınma) ve zırh indirgemeli net hasar hesabı (Max(1, rawDamage - armor)), can/ölüm eventleri (OnHealthChanged, OnDamageTaken, OnDamageBlocked, OnDeath) eklendi.
+  * **EnemyMovementController:** Düşmanın kule hattına doğru yürümesi (MoveSpeed), menzile girdiğinde durması (AttackRange), geçici yavaşlatma (ApplySlow) ve hareket eventleri kodlandı.
+  * **EnemyCombatController:** Menzildeki kuleleri tespit etme (FindClosestTower), FireRate sıklığıyla kulelere hasar verme, şarjör (MagazineCapacity) ve mermi dolum süreci (ReloadDuration) geliştirildi.
+  * **EnemyVisualController:** Düşman başının üstünde dinamik can barı oluşturma (enemy hp bar bg/fg), hasar anında kırmızı/beyaz parıldama (Damage Flash) ve ölüm anında 20 karelik EnemyDieFx Sprite animasyonunu oynatıp ödülleri (GoldReward, ScoreReward) işleme sistemi yazıldı.
+  * **Enemy (Facade):** 4 kontrolcüyü RequireComponent ile bağlayarak merkezi koordinasyon sağlandı.
+  * **TowerCombatController Entegrasyonu:** Kulelerin atış hasarı enemy.HealthController.TakeDamage(damage) zincirine bağlanarak blok ve zırh hesapları tam olarak birleştirildi.
+  * **10 Canavar Prefabına Enjeksiyon:** Monster01_Prefab ile Monster10_Prefab arasındaki tüm prefab'lere bileşenler ve referans bağları eksiksiz eklendi.
+* **Sonuç & Sağlanan Fayda:** Düşman birimleri kuleler gibi tam modüler, test edilebilir ve zengin görsel efektlere (HP barı, hasar flaşı, ölüm animasyonu) sahip bağımsız aktörler haline getirildi.
+
+
+---
+
+### 🛠️ [GELİŞTİRME]: GameManager Üzerinde Düşman Oluşturma (CreateEnemy) Metodu ve Otomatik Çalıştırma
+* **Tarih & Saat:** 2026-11-03 22:08:00 (GMT+3)
+* **İlgili Dosyalar:**
+  * [Assets/Scripts/Game/GameManager.cs](Assets/Scripts/Game/GameManager.cs)
+  * [Assets/Scripts/Game/GameFactory.cs](Assets/Scripts/Game/GameFactory.cs)
+  * [Assets/Scripts/Game/IGameFactory.cs](Assets/Scripts/Game/IGameFactory.cs)
+  * [Assets/Resources/ScriptableObjects/GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.asset)
+  * [Assets/Scenes/Trail.unity](Assets/Scenes/Trail.unity)
+* **Açıklama / İhtiyaç:** Kule oluşturmada kullanılan CreateTowerOnEmptySlot ve CreateAllTowersSequentially mimarisinin tam dengi olacak şekilde, düşmanların da tekli veya lane (hat) bazlı üretilebilmesi (CreateEnemy, CreateEnemyAtLane); prefab/veri atanmadığında Resources fallback zincirinin devreye girmesi, Canvas ebeveynleme desteği ve oyun başlangıcında (Start()) otomatik olarak düşman üretiminin tetiklenmesi.
+* **Uygulanan Çözüm / Yenilik:**
+  * **CreateEnemy(dataSO, spawnPosition, parent):** Kuledeki CreateTowerOnEmptySlot ile birebir aynı mantıkta düşman üreten, eksik verileri Resources.Load ile tamamlayan ve OnEnemySpawned olayını tetikleyen fonksiyon tanımlandı.
+  * **CreateEnemyAtLane(laneIndex, dataSO):** 6 aktif kule sütununun (lane 0-5) X koordinatlarını ve üst spawn Y yüksekliğini hesaplayıp doğrudan o hatta düşman indiren metot eklendi.
+  * **Otomatik Prefab & Canvas Çözümleme:** GetEnemyPrefab() null döndüğünde Resources içerisindeki Monster01_Prefab'ı otomatik bulur; GetEnemyParent() düşmanları UI Canvas hiyerarşisine (Gameplay -> EnemyContainer) bağlar.
+  * **Start() Otomasyonu:** Oyun başlatıldığında hem SpawnFromGameplayData() dalga akışı hem de bağımsız modda CreateEnemy() otomatik olarak çalıştırıldı.
+  * **Sahne & Asset Bağlantıları:** Trail.unity sahnesi ve GameplayData.asset üzerindeki boş enemyPrefab ve defaultEnemyPrefab referansları Monster01_Prefab ile bağlandı.
+* **Sonuç & Sağlanan Fayda:** Kule üretimiyle %100 simetrik, güvenli, fallback korumalı ve başlangıçta otomatik çalışan düşman üretim mekanizması sağlandı.
+
+---
+
+### 🐞 [BUG FIX]: TowerBeamEffect LineRenderer Görünümünün 2. Görseldeki Gibi Akıcı Dikey Damla Mermilere Dönüştürülmesi
+* **Tarih & Saat:** 2026-11-03 22:52:00 (GMT+3)
+* **İlgili Dosyalar:**
+  * [Assets/Scripts/Game/TowerBeamEffect.cs](Assets/Scripts/Game/TowerBeamEffect.cs)
+  * [Assets/Shaders/BulletStream.shader](Assets/Shaders/BulletStream.shader)
+  * [Assets/Materials/BulletStreamMaterial.mat](Assets/Materials/BulletStreamMaterial.mat)
+  * [Assets/Resources/Prefabs/Towers/Tower1_Prefab.prefab ... Tower10_Prefab.prefab](Assets/Resources/Prefabs/Towers/)
+* **Açıklama / Hata Tanımı:** 1. görselde görüldüğü üzere kulelerin nişan/ateş hattı (BeamEffect) onlarca yatay, basık çizgi (comb/accordion) şeklinde görünmekteydi. 2. görselde ise kule namlusundan yukarı doğru akan, aralarında düzenli boşluklar bulunan canlı neon yeşili dikey kapsül/damla (pill/droplet) mermiler hedeflenmekteydi.
+* **Uygulanan Çözüm / Yenilik:**
+  * **Shader UV Tiling & Saturation:** `BulletStream.shader` fragment katmanında hat genişliği boyunca (`i.texcoord.y`) `saturate()` uygulanarak dokunun yatay eksende yan yana birden fazla tekrarlanması (taraklaşma) kesin olarak engellendi. Hat uzunluğu (`i.texcoord.x`) ise `_Tiling` ve `_Time.y * _ScrollSpeed` ile yukarı doğru pürüzsüz akacak şekilde ayarlandı.
+  * **Material mainTextureScale İzolasyonu:** `TowerBeamEffect.cs` içerisinde her kare `_materialInstance.mainTextureScale` değerinin `(1, tiling)` olarak atanması Unity LineRenderer C++ mesh üreticisinin vertex UV'lerini kirleterek genişlik ekseninde 7.5 kat basıklık ve onlarca çizgi oluşturduğu tespit edildi. `mainTextureScale` değeri `Vector2.one` olarak sabitlendi; hat uzunluğu tekrarı doğrudan `_Tiling` shader değişkenine devredildi.
+  * **LineRenderer Mode & Spacing:** Tüm 10 kule prefabinde (`Tower1` - `Tower10`) LineRenderer `textureMode` parametresi `LineTextureMode.Stretch` (0) ve `textureScale` `Vector2.one` yapıldı. `bulletSpacing` mesafesi 2. görseldeki akıcı damla aralığı olan `75f` değerine getirildi.
+* **Sonuç & Sağlanan Fayda:** 1. görseldeki basık, sıkışık yatay çizgiler tamamen temizlendi. Bütün kulelerin BeamEffect akışı 2. görseldeki gibi net, temiz kenarlı, canlı parlayan dikey oval damla mermiler haline getirildi.
+
+---
+
+### 🛠️ [GELİŞTİRME]: GameplayData TowerCount ve EnemyCount Değerlerinin Kesin Sınırlandırılması (0 İse Üretmeme)
+* **Tarih & Saat:** 2026-11-03 22:54:00 (GMT+3)
+* **İlgili Dosyalar:**
+  * [Assets/Scripts/Game/Data/GameplayData.cs](Assets/Scripts/Game/Data/GameplayData.cs)
+  * [Assets/Scripts/Game/GameManager.cs](Assets/Scripts/Game/GameManager.cs)
+* **Açıklama / İhtiyaç:** GameplayData üzerinde `TowerCount` veya `EnemyCount` 0 olarak tanımlandığında, eski getter mantığındaki `towers.Count` ve `enemies.Count` fallback'inden dolayı liste elemanı kadar nesne üretiliyordu. Sayı 0 ise kesinlikle kule ve düşman üretilmemesi sağlandı.
+* **Uygulanan Çözüm / Yenilik:**
+  * **GameplayData:** `TowerCount` ve `EnemyCount` getter metotları doğrudan `Mathf.Max(0, towerCount)` ve `Mathf.Max(0, enemyCount)` dönecek şekilde güncellendi. `GetTowerSpawnData`, `GetEnemySpawnData`, `GetActiveTowers` ve `GetActiveEnemies` metotlarına sayı <= 0 ise `null` / boş liste dönme koruması eklendi.
+  * **GameManager:** `SpawnFromGameplayData()` metodu kule üretimini `TowerCount > 0` ve düşman dalga üretimini `EnemyCount > 0` şartlarına bağladı. `CreateAllTowersSequentially`, `CreateAllEnemiesSequentially`, `StartSequentialTowerSpawn`, `StartSequentialEnemySpawn` ve ilgili Coroutine'lere sayı <= 0 durumunda erken çıkış (early exit) korumaları eklendi.
+* **Sonuç & Sağlanan Fayda:** Kule ve düşman üretimleri tam olarak `GameplayData` içerisindeki `TowerCount` ve `EnemyCount` adetlerine tabi kılındı; değerleri 0 olduğunda sahneye hiçbir nesne eklenmemesi garanti edildi.
+
+### 🛠️ & 🐞 [GELİŞTİRME & BUG FIX]: Koridor Bazlı Düşman Üretimi, Yol Bitimi Kule Saldırısı / Slot İmhası ve Işın Kesişim Hasar Mekaniği
+* **Tarih & Saat:** 2026-11-04 01:10:00 (GMT+3)
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/Enemy.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Enemy.cs)
+  * [`Assets/Scripts/Game/EnemyMovementController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/EnemyMovementController.cs)
+  * [`Assets/Scripts/Game/EnemyCombatController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/EnemyCombatController.cs)
+  * [`Assets/Scripts/Game/TowerCombatController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/TowerCombatController.cs)
+  * [`Assets/Scripts/Game/TowerMovementController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/TowerMovementController.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/GameManager.cs)
+* **Açıklama / İhtiyaç & Hata Tanımı:**
+  1. Düşmanların sahnede rastgele boşlukta değil, seviyedeki `EnemyRoads` altındaki 6 koridor objesinin (`EnemyRoads_0` .. `EnemyRoads_5`) doğrudan alt objesi (child) olarak sistemli ve gerçekçi şekilde üretilmesi.
+  2. Düşmanların yolun bitimine (`rect.yMin + stoppingDistance`) geldiğinde durması; koridorda kule varsa kuleye hasar vermesi ve kule hasar alma olayını tetiklemesi.
+  3. Düşman yol bitimine geldiğinde o hatta kule yoksa, `ActiveTowersBG` içerisindeki ilgili aktif slotu (`ActiveSlot_X`) yok etmesi ve oyuncunun artık o slota kule koymasının kalıcı olarak engellenmesi.
+  4. Kulenin nişan/ışın efektine (BeamEffect) düşman çarpmadığı/değmediği sürece leveldeki hiçbir düşmanın hasar almaması (360 derece küresel menzil hatasının kaldırılması).
+  5. Kulenin nişan/ışın efektine düşman çarptığında/kesiştiğinde kule tarafından anında algılanması, ateş edilmesi ve yalnızca o düşmana hasar verilmesi.
+* **Uygulanan Çözüm / Yenilik:**
+  * **EnemyRoads Ebeveynleme & Koridor Takibi (`Enemy.cs`, `EnemyMovementController.cs`, `GameManager.cs`):** `GameManager` seviyedeki `EnemyRoads` (6 yol) ve `ActiveTowersBG` (6 slot) nesnelerini hiyerarşik sırayla eşleştirdi. `CreateEnemyAtLane` ile düşmanlar ilgili yolun en tepesinde (`rect.yMax`) o yolun doğrudan alt objesi olarak oluşturulur.
+  * **Yol Bitimi Durma & Kule / Slot Çatışması (`EnemyCombatController.cs`, `EnemyMovementController.cs`):** Düşman yolun sonuna ulaştığında hareketi durdurur (`OnReachedTarget`). `HandleLaneDefenseEngagement` metodu koridorda canlı kule varsa kuleye periyodik hasar verir (`targetTower.HealthController.TakeDamage`); kule yoksa `GameManager.Instance.DestroyActiveSlot(lane)` tetiklenerek o hattaki `ActiveSlot` tamamen devre dışı bırakılır ve imha edilir.
+  * **İmha Edilen Slotun Kilitlenmesi (`TowerMovementController.cs`):** `GetAllCandidateSlots()` ve `FindBestSlot()` metotlarına `IsSlotDestroyed` ve `activeInHierarchy` kontrolleri eklendi. Oyuncu sürüklediği kuleyi imha edilmiş veya devre dışı bırakılmış slota bırakamaz; kule otomatik olarak eski yerine döner (Snap-back).
+  * **Doğrusal Işın Kesişim Algılama & Hat Sınırlaması (`TowerCombatController.cs`):** 360 derecelik daire/küre taraması kaldırılarak yerine ışın kesişim mantığı (`IsTargetInBeam` ve `FindClosestEnemy`) getirildi. Kule sadece kendi koridorundaki ve lokal X genişliği ışın sınırları (`beamWidth * 2`) dahilindeki düşmanları hedef alabilir. Işın doğrultusunda düşman yoksa hedef seçilmez (`_currentTarget = null`) ve hasar verilmez. Düşman ışına girdiği anda kule hedefe kilitlenir ve hasar vermeye başlar.
+  * **Aktif Slot Işın İzolasyonu (`onlyFireInActiveSlot`):** Kulelerin alt birleştirme ızgarasındayken (`MergeGrid`) yukarıya doğru ışın saçması engellendi; sadece savaş hattına (`ActiveTowersBG`) yerleştirilen kulelerin ışını aktif olur.
+* **Sonuç & Sağlanan Fayda:** Video analizindeki ve maddelerdeki tüm mekanikler hatasız ve birbirine tam entegre olarak hayata geçirildi; düşmanlar koridorlarda muntazam yürür, hat bitiminde kuleyi veya savunma slotunu imha eder, kuleler sadece ışınlarına çarpan düşmanlara hasar verir.
+
+---
+
+### 🛠️ & 🐞 [GELİŞTİRME & BUG FIX]: Kule Ölümünde / Düşman Yol Sonunda ActiveSlot Otomatik Kapanması & 10 Seviye Üretimi ve 100 Seviyelik Master Data Planı
+* **Tarih & Saat:** 2026-11-05 02:05:00 (GMT+3)
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/EnemyCombatController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/EnemyCombatController.cs)
+  * [`Assets/Scripts/Game/Tower.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Tower.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Resources/ScriptableObjects/Levels/GameplayData_Level01.asset ... GameplayData_Level10.asset`](file:///d:/-Merge-Shooter-Cartoon/Assets/Resources/ScriptableObjects/Levels/)
+  * [`LEVELS_100_MASTER_DATA.json`](file:///d:/-Merge-Shooter-Cartoon/LEVELS_100_MASTER_DATA.json)
+  * [`LEVELS_100_DESIGN_PLAN.md`](file:///d:/-Merge-Shooter-Cartoon/LEVELS_100_DESIGN_PLAN.md)
+  * [`generate_all_100_levels.ps1`](file:///d:/-Merge-Shooter-Cartoon/generate_all_100_levels.ps1)
+  * [`Assets/Scripts/Game/Editor/LevelDataImporter.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/LevelDataImporter.cs)
+* **Açıklama / İhtiyaç & Hata Tanımı:**
+  1. Düşman koridorun sonuna geldiğinde: Kule varsa kuleye hasar vermesi ve kule canı 0'a inip yok olduğunda o ActiveSlot'un doğrudan kapanması (`SetActive(false)`). Eğer düşman yolun sonuna geldiğinde koridorda hiç kule yoksa da beklemeden ActiveSlot'un anında pasif edilip kapatılması.
+  2. Her seviyeye özel GameplayData, EnemyDataSO ve TowerDataSO hazırlanması; ilk 10 seviyenin hemen oynanabilir şekilde üretilmesi.
+  3. 100 seviyelik gerçekçi ve heyecan verici dengeleme ve veri planlamasının kalıcı bir dosyada yapılması ve istendiğinde tek hamlede oyuna aktarılabilmesi.
+* **Uygulanan Çözüm / Yenilik:**
+  * **Kule İmhası ve Boş Slot Kapanma Otomasyonu:**
+    - `EnemyCombatController.cs`: Düşman yol sonuna geldiğinde kule yoksa `GameManager.Instance.DestroyActiveSlot(lane)` çağrısıyla slot anında pasif hale getirilir. Kule varsa kuleye saldırır; kule öldüğü anda (`IsDead`) kule kapatılır ve slot derhal imha edilerek devre dışı bırakılır.
+    - `Tower.cs`: `HandleDeath()` metoduna aktif savaş slotu kontrolü eklendi; kule herhangi bir hasarla yok edildiğinde oturduğu ActiveSlot da otomatik olarak kapatılır.
+  * **10 Seviye GameplayData Varlıklarının Üretimi:**
+    - `GameplayData_Level01.asset` .. `GameplayData_Level10.asset` oluşturuldu.
+    - Seviye 1'den Seviye 10'a kadar kule merge gereksinimleri (Tier 1'den Tier 9'a), canavar kademeleri (Goblin, Orc, Troll, Shadow Stalker, Stone Golem, Berserker, Ogre ve Boss Dragon Overlord) dengeli şekilde dağıtıldı.
+  * **Seviye Yükleme Mimarisi (`GameManager.cs`):**
+    - `currentLevelNumber` ve `loadLevelOnStart` alanları ile `LoadLevel(int levelNumber)` metodu eklendi.
+  * **100 Seviyelik Master Data Planı & Otomatik İçe Aktarma:**
+    - [`LEVELS_100_MASTER_DATA.json`](file:///d:/-Merge-Shooter-Cartoon/LEVELS_100_MASTER_DATA.json): 100 seviyenin tamamının kule sayıları, kademeleri, düşman sayıları, canavar kademeleri, spawn aralıkları, altın ve skor ödüllerini içeren ana veri dosyası oluşturuldu.
+    - [`LEVELS_100_DESIGN_PLAN.md`](file:///d:/-Merge-Shooter-Cartoon/LEVELS_100_DESIGN_PLAN.md): 10 bölüm, boss mekanikleri ve ilerleme felsefesini içeren kapsamlı tasarım belgesi hazırlandı.
+    - [`generate_all_100_levels.ps1`](file:///d:/-Merge-Shooter-Cartoon/generate_all_100_levels.ps1) & [`LevelDataImporter.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/LevelDataImporter.cs): İstenildiği anda tek tıkla veya tek komutla tüm 100 seviyeyi Unity içerisine `.asset` olarak aktaran araçlar sağlandı.
+* **Sonuç & Sağlanan Fayda:** Hem savunma hattı slot kapanma mekaniği kusursuz hale getirildi hem de oyunun 10 seviyelik oynanabilirliği ve 100 seviyelik içerik altyapısı eksiksiz tamamlandı.
+
+---
+
+### 🛠️ [GELİŞTİRME]: LevelDatabaseSO, LevelManager ve GameManager Üzerinden Seviye İndeksi & Adı ile GameplayData Atama Mimarisi
+* **Tarih & Saat:** 2026-11-05 02:22:00 (GMT+3)
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/Data/LevelDatabaseSO.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Data/LevelDatabaseSO.cs)
+  * [`Assets/Scripts/Game/LevelManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/LevelManager.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Resources/ScriptableObjects/LevelDatabase.asset`](file:///d:/-Merge-Shooter-Cartoon/Assets/Resources/ScriptableObjects/LevelDatabase.asset)
+  * [`Assets/Scripts/Game/Editor/LevelDataImporter.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/LevelDataImporter.cs)
+  * [`generate_all_100_levels.ps1`](file:///d:/-Merge-Shooter-Cartoon/generate_all_100_levels.ps1)
+* **Açıklama / İhtiyaç:**
+  1. Tüm seviyelerin `GameplayData` ScriptableObject varlıklarını tek bir koleksiyonda barındıracak `LevelDatabaseSO` veritabanı ScriptableObject'inin oluşturulması.
+  2. Proje genelinde seviye veritabanını tutan, ihtiyaç duyulan seviyeyi seviye indeksi (0-tabanlı veya 1-tabanlı) ya da seviye adı/ID'si üzerinden sunan `LevelManager` sınıfının yazılması.
+  3. `LevelManager` sınıfının `GameManager.cs` içerisine entegre edilmesi; `GameManager` içerisindeki `gameplayData` özelliğinin bu sınıf aracılığıyla hem `level index` hem de `level name` türlerinde atanabilmesi (`SetLevelByIndex`, `SetLevelByNumber`, `SetLevelByName`).
+* **Uygulanan Çözüm / Yenilik:**
+  * **LevelDatabaseSO (`LevelDatabaseSO.cs` & `LevelDatabase.asset`):**
+    - `List<GameplayData> levels` listesini barındıran ScriptableObject oluşturuldu.
+    - `GetLevelByIndex(index)`, `GetLevelByNumber(levelNumber)`, `GetLevelByName(nameOrId)` ve `GetIndexOfLevel(data)` sorgu metotları eklendi.
+    - `LevelDatabase.asset` Resources altına üretilerek ilk 10 seviye bağlandı.
+  * **LevelManager Servis Bileşeni (`LevelManager.cs`):**
+    - `LevelDatabaseSO` referansını tutan ve inspector'dan verilmediğinde Resources üzerinden otomatik yükleyen Singleton servis yazıldı.
+    - `SelectLevelByIndex`, `SelectLevelByNumber`, `SelectLevelByName` ve `NextLevel` fonksiyonları eklendi; `OnLevelDataChanged` ve `OnLevelLoaded` olayları tanımlandı.
+  * **GameManager Entegrasyonu (`GameManager.cs`):**
+    - `[SerializeField] private LevelManager levelManager;` ve `TargetLevelName` alanları eklendi.
+    - `SetLevelByIndex(int levelIndex)`, `SetLevelByNumber(int levelNumber)` ve `SetLevelByName(string levelNameOrId)` metotları yazılarak `gameplayData` atamasının doğrudan `LevelManager` aracılığıyla yapılması sağlandı.
+    - `Awake()` ve `Start()` döngülerine `InitializeLevelManager()` eklendi.
+  * **Otomasyon Güncellemeleri:**
+    - `generate_all_100_levels.ps1` ve `LevelDataImporter.cs` araçları, 100 seviye üretildiğinde `LevelDatabase.asset` veritabanını da otomatik olarak 100 seviyeyle güncelleyecek şekilde güncellendi.
+* **Sonuç & Sağlanan Fayda:** Oyunun seviye yönetimi modüler, SOLID prensiplerine uygun, test edilebilir ve hem indeks hem isim bazlı esnek bir veri katmanına kavuştu.
+
+---
+
+### 🛠️ [GELİŞTİRME]: Seviye ve Yönetici Sisteminin Unity Editörüne Entegrasyonu (Custom Inspectors & Scene Wiring)
+* **Tarih & Saat:** 2026-11-05 02:27:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scenes/Trail.unity`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scenes/Trail.unity)
+  * [`Assets/Scripts/Game/Editor/GameManagerEditor.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/GameManagerEditor.cs)
+  * [`Assets/Scripts/Game/Editor/LevelManagerEditor.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/LevelManagerEditor.cs)
+  * [`Assets/Scripts/Game/Editor/LevelDatabaseSOEditor.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/LevelDatabaseSOEditor.cs)
+* **Açıklama / İhtiyaç:**
+  * Eklenen `LevelDatabaseSO`, `LevelManager` ve `GameManager` seviye yükleme mimarisinin Unity Editör ortamında sahneye (`Trail.unity`) bağlanması ve editör inspector'ı üzerinden kolayca yönetilebilecek görsel kontrol araçlarının hazırlanması.
+* **Uygulanan Çözüm / Yenilik:**
+  1. **Sahne (`Trail.unity`) Entegrasyonu:**
+     - `GameManager` GameObject'ine `LevelManager` bileşeni eklendi.
+     - `GameManager` üzerindeki `levelManager` referansı doğrudan bu bileşene bağlandı.
+     - `LevelManager` üzerindeki `levelDatabase` alanı `Assets/Resources/ScriptableObjects/LevelDatabase.asset` varlığına bağlandı.
+  2. **GameManager Custom Inspector (`GameManagerEditor.cs`):**
+     - Seviye veritabanındaki tüm seviyeleri içeren dinamik açılır liste (dropdown) eklendi.
+     - Tek tıkla seviye yükleme ve test butonları ("◀ Önceki", "▶️ Seviyeyi Yükle / Test Et", "Sonraki ▶") eklendi (Play mode'da canlı yükler, Edit mode'da sahneye doğrudan atar).
+     - Aktif seviyenin Kule ve Düşman sayılarını, türlerini ve Gameplay ID'sini gösteren görsel önizleme paneli oluşturuldu.
+     - LevelDatabase varlığına tek tıkla gitme ve 100 seviyeyi içe aktarma kısayolları eklendi.
+  3. **LevelManager Custom Inspector (`LevelManagerEditor.cs`):**
+     - Veritabanı durumunu gösteren bilgi kartı ve eksik olduğunda tek tıkla otomatik bulup bağlama butonu ("🔍 LevelDatabase'i Otomatik Bul & Bağla") eklendi.
+     - Kayıtlı tüm seviyeleri detaylarıyla listeleyen kaydırılabilir liste ve "Göster" butonları eklendi.
+  4. **LevelDatabaseSO Custom Inspector (`LevelDatabaseSOEditor.cs`):**
+     - Resources klasöründeki tüm `GameplayData` varlıklarını otomatik tarayıp sıralı olarak veritabanına ekleyen "📂 Resources'tan Otomatik Tara & Ekle" butonu sağlandı.
+* **Sonuç & Sağlanan Fayda:** Seviye sistemi Unity Editörü içerisinde eksiksiz ve kullanıcı dostu bir araç haline getirildi. Tasarımcılar kod yazmadan Inspector üzerinden istediği seviyeyi seçip anında önizleyebilir veya test edebilir.
+
+---
+
 ## 📋 Gelecek Kayıtlar İçin Standart Şablon (Template)
 
 Yeni bir geliştirme veya hata düzeltmesi yapıldığında bu dosyaya aşağıdaki formatta ekleme yapınız:

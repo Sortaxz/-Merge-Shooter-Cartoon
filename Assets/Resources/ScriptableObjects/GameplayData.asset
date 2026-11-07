@@ -13,23 +13,14 @@ MonoBehaviour:
   m_Name: GameplayData
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Gameplay_Stage_01
-  towerCount: 10
-  enemyCount: 10
+  towerCount: 1
+  enemyCount: 1
   defaultTowerPrefab: {fileID: 5788786023262044159, guid: ce6743d5c646f4454a77e14a04dd7d79, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 53bc3c182237f47f8bf1bcfc56bea78f, type: 2}
-  defaultEnemyPrefab: {fileID: 0}
+  defaultEnemyPrefab: {fileID: 7244748319408314316, guid: 39fd4793ec1f249629e31d5353b50aed, type: 3}
   defaultEnemyDataSO: {fileID: 11400000, guid: 561e0117c333c4d8f8a39cb653ec08ee, type: 2}
   towerSpawnPositions:
   - {x: -3, y: 0, z: -1}
-  - {x: -1.5, y: 0, z: -1}
-  - {x: 0, y: 0, z: -1}
-  - {x: 1.5, y: 0, z: -1}
-  - {x: 3, y: 0, z: -1}
-  - {x: -3, y: 0, z: 0.5}
-  - {x: -1.5, y: 0, z: 0.5}
-  - {x: 0, y: 0, z: 0.5}
-  - {x: 1.5, y: 0, z: 0.5}
-  - {x: 3, y: 0, z: 0.5}
   enemySpawnPositions:
   - {x: 0, y: 0, z: 12}
   - {x: -2.5, y: 0, z: 12}
@@ -39,90 +30,9 @@ MonoBehaviour:
     dataSO: {fileID: 11400000, guid: 53bc3c182237f47f8bf1bcfc56bea78f, type: 2}
     position: {x: -3, y: 0, z: -1}
     gridSlotIndex: 0
-  - prefab: {fileID: 5217012887295852529, guid: 7933f731b712a4dcb975b5560a73fac7, type: 3}
-    dataSO: {fileID: 11400000, guid: 56bb0fc490c2549009b6ec02820a4ec8, type: 2}
-    position: {x: -1.5, y: 0, z: -1}
-    gridSlotIndex: 1
-  - prefab: {fileID: 4789195546847896180, guid: 48bfcf4c9ab1140348feb63857572c23, type: 3}
-    dataSO: {fileID: 11400000, guid: 185f0fdb8f266444bbd0b0edc4a4a914, type: 2}
-    position: {x: 0, y: 0, z: -1}
-    gridSlotIndex: 2
-  - prefab: {fileID: 1123995296444400599, guid: 39d5ff9bfbac04b169c4515c5a8f605c, type: 3}
-    dataSO: {fileID: 11400000, guid: 3abd5521fef1d4027b8739fa4ec33191, type: 2}
-    position: {x: 1.5, y: 0, z: -1}
-    gridSlotIndex: 3
-  - prefab: {fileID: 8605663184621961724, guid: e9851bcb8a1bb4a599c4842febacd0b3, type: 3}
-    dataSO: {fileID: 11400000, guid: 73230170a093241c5a18ebd1c663eda4, type: 2}
-    position: {x: 3, y: 0, z: -1}
-    gridSlotIndex: 4
-  - prefab: {fileID: 8223650730238914897, guid: 1297c8c8d12124ee1ab61e976d3d06ff, type: 3}
-    dataSO: {fileID: 11400000, guid: cd68d92cfbf4b4452a25ae359f889ab3, type: 2}
-    position: {x: -3, y: 0, z: 0.5}
-    gridSlotIndex: 5
-  - prefab: {fileID: 528708853761404192, guid: d279d86ab2c4d42738d6a96407644eee, type: 3}
-    dataSO: {fileID: 11400000, guid: 3f767f30422d74df39c70a12eec14432, type: 2}
-    position: {x: -1.5, y: 0, z: 0.5}
-    gridSlotIndex: 6
-  - prefab: {fileID: 2049784649662755491, guid: 02a2c272df5104c85b2ecca3c0bd3062, type: 3}
-    dataSO: {fileID: 11400000, guid: 96327f821eae249929592d0bb22cdb05, type: 2}
-    position: {x: 0, y: 0, z: 0.5}
-    gridSlotIndex: 7
-  - prefab: {fileID: 8081770302068211265, guid: c18c9b74b158141b7ae66f4d65df4f73, type: 3}
-    dataSO: {fileID: 11400000, guid: c503680b37f2c44669898d67cfcced01, type: 2}
-    position: {x: 1.5, y: 0, z: 0.5}
-    gridSlotIndex: 8
-  - prefab: {fileID: 7003846711221933163, guid: ae6a5434ee7d440d4ac6f3b0f2378397, type: 3}
-    dataSO: {fileID: 11400000, guid: 7636481dcd0f248118962a4bc8be7141, type: 2}
-    position: {x: 3, y: 0, z: 0.5}
-    gridSlotIndex: 9
   enemies:
-  - prefab: {fileID: 0}
+  - prefab: {fileID: 7244748319408314316, guid: 39fd4793ec1f249629e31d5353b50aed, type: 3}
     dataSO: {fileID: 11400000, guid: 561e0117c333c4d8f8a39cb653ec08ee, type: 2}
     spawnPosition: {x: 0, y: 0, z: 12}
     spawnRotationEuler: {x: 0, y: 0, z: 0}
     spawnDelay: 1
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: f3693864df9134e14b47da9d2931adb6, type: 2}
-    spawnPosition: {x: -2.5, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 4
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: af29393f296074cd68d6246c389c1631, type: 2}
-    spawnPosition: {x: 2.5, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 8
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: 0c4c8c45d52494967b752c7d8a9d8838, type: 2}
-    spawnPosition: {x: 0, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 13
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: ce4f9723d7564454ca9d30aea6b992ad, type: 2}
-    spawnPosition: {x: -2.5, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 19
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: 7b7227af5ec0f47c3bdc927b690a75c2, type: 2}
-    spawnPosition: {x: 2.5, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 26
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: 5e7a22379987d484dbbb6b60271833d9, type: 2}
-    spawnPosition: {x: 0, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 34
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: 45bb599f6c9be41cab07641f4038c3c8, type: 2}
-    spawnPosition: {x: -2.5, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 43
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: 0822c320bfb4b4e8db622494786106c2, type: 2}
-    spawnPosition: {x: 2.5, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 53
-  - prefab: {fileID: 0}
-    dataSO: {fileID: 11400000, guid: 5f7f290ac76814abdb2fc2fa78d245df, type: 2}
-    spawnPosition: {x: 0, y: 0, z: 12}
-    spawnRotationEuler: {x: 0, y: 0, z: 0}
-    spawnDelay: 65

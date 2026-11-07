@@ -313,15 +313,44 @@ namespace Game
         /// </summary>
         public Enemy CreateEnemy(GameObject prefab, EnemyDataSO dataSO, Vector3 position, Quaternion rotation)
         {
+            return CreateEnemy(prefab, dataSO, position, rotation, null);
+        }
+
+        public Enemy CreateEnemy(GameObject prefab, EnemyDataSO dataSO, Vector3 position, Quaternion rotation, Transform parent = null)
+        {
             if (prefab == null)
             {
                 Debug.LogWarning($"[{nameof(GameFactory)}] CreateEnemy çağrıldı ancak prefab null!");
                 return null;
             }
 
-            Enemy enemy = _enemyFactory.Create(prefab, position, rotation);
+            // Canvas tespiti: parent verilmemişse Canvas veya MergeGrid'in ebeveyni altına yerleştir
+            Transform targetParent = parent;
+            if (targetParent == null)
+            {
+                if (_mergeGridTransform != null && _mergeGridTransform.parent != null)
+                {
+                    targetParent = _mergeGridTransform.parent;
+                }
+                else
+                {
+                    Canvas canvas = UnityEngine.Object.FindAnyObjectByType<Canvas>();
+                    if (canvas != null)
+                    {
+                        targetParent = canvas.transform;
+                    }
+                }
+            }
+
+            Enemy enemy = _enemyFactory.Create(prefab, position, rotation, targetParent);
             if (enemy != null)
             {
+                if (enemy.transform is RectTransform rect)
+                {
+                    rect.anchoredPosition = position;
+                    rect.localScale = Vector3.one;
+                }
+
                 if (dataSO != null)
                 {
                     enemy.Initialize(dataSO.GetClonedData());
@@ -338,6 +367,11 @@ namespace Game
         /// </summary>
         public Enemy CreateEnemy(EnemySpawnData spawnData)
         {
+            return CreateEnemy(spawnData, null);
+        }
+
+        public Enemy CreateEnemy(EnemySpawnData spawnData, Transform parent = null)
+        {
             if (spawnData == null)
             {
                 Debug.LogWarning($"[{nameof(GameFactory)}] CreateEnemy çağrıldı ancak EnemySpawnData null!");
@@ -350,7 +384,7 @@ namespace Game
                 return null;
             }
 
-            return CreateEnemy(spawnData.Prefab, spawnData.DataSO, spawnData.SpawnPosition, spawnData.SpawnRotation);
+            return CreateEnemy(spawnData.Prefab, spawnData.DataSO, spawnData.SpawnPosition, spawnData.SpawnRotation, parent);
         }
 
         private void RegisterEnemy(Enemy enemy)

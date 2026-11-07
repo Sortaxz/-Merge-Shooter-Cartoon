@@ -154,6 +154,21 @@ namespace Game
         private void HandleDeath()
         {
             Debug.Log($"[{nameof(Tower)}] {data?.EntityName} canı tükendi ve imha ediliyor.");
+
+            // Eğer kule aktif savaş slotundaysa (ActiveSlot), o slotu da kapat
+            Transform slot = movementController != null && movementController.CurrentSlot != null 
+                ? movementController.CurrentSlot 
+                : transform.parent;
+
+            if (GameManager.Instance != null && slot != null)
+            {
+                int lane = GameManager.Instance.GetLaneOfSlot(slot);
+                if (lane >= 0 && !GameManager.Instance.IsActiveSlotDestroyed(lane))
+                {
+                    GameManager.Instance.DestroyActiveSlot(lane);
+                }
+            }
+
             // İlgili slotu boşaltıp kuleyi sahneden kaldırma
             if (movementController != null && movementController.CurrentSlot != null)
             {

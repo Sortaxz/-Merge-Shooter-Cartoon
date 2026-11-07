@@ -37,8 +37,8 @@ namespace Interfaces.Factories
         #region Enemy Creation
         Enemy CreateEnemy(GameObject prefab);
         Enemy CreateEnemy(GameObject prefab, EnemyDataSO dataSO);
-        Enemy CreateEnemy(GameObject prefab, EnemyDataSO dataSO, Vector3 position, Quaternion rotation);
-        Enemy CreateEnemy(EnemySpawnData spawnData);
+        Enemy CreateEnemy(GameObject prefab, EnemyDataSO dataSO, Vector3 position, Quaternion rotation, Transform parent = null);
+        Enemy CreateEnemy(EnemySpawnData spawnData, Transform parent = null);
         #endregion
 
         #region Grid Queries

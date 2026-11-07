@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using Game.Data;
 
@@ -23,7 +24,7 @@ namespace Game
 
         [Header("Görsel Işın Ayarları")]
         [Tooltip("Işının sadece aktif savaş slotunda (ActiveTowersBG) mı yoksa her zaman mı görüneceğini belirler.")]
-        [SerializeField] private bool onlyFireInActiveSlot = false;
+        [SerializeField] private bool onlyFireInActiveSlot = true;
         [Tooltip("Işının sadece menzilde hedef varken mi yoksa savaş slotundayken sürekli mi akacağını belirler.")]
         [SerializeField] private bool requireTargetInRange = false;
 
@@ -81,6 +82,8 @@ namespace Game
 
         private void Awake()
         {
+            onlyFireInActiveSlot = true;
+
             if (tower == null)
             {
                 tower = GetComponent<Tower>();
@@ -197,20 +200,33 @@ namespace Game
         }
 
         /// <summary>
+        /// Kulenin oturduğu ActiveSlot üzerinden koridor indeksini (0-5) döner.
+        /// </summary>
+        public int GetTowerLaneIndex()
+        {
+            Transform slot = tower != null && tower.MovementController != null 
+                ? tower.MovementController.CurrentSlot 
+                : transform.parent;
+
+            if (slot == null) return -1;
+            return GameManager.Instance != null ? GameManager.Instance.GetLaneOfSlot(slot) : -1;
+        }
+
+        /// <summary>
         /// Menzil içerisindeki en uygun düşmanı tespit eder.
         /// </summary>
         private void UpdateTarget()
         {
-            // Mevcut hedef hala geçerli ve menzilde mi kontrolü
+            // Mevcut hedef hala geçerli ve nişan ışını doğrultusunda mı?
             if (_currentTarget != null)
             {
-                if (!_currentTarget.gameObject.activeInHierarchy || !IsTargetInRange(_currentTarget))
+                if (!_currentTarget.gameObject.activeInHierarchy || !IsTargetInBeam(_currentTarget))
                 {
                     SetTarget(null);
                 }
             }
 
-            // Hedef yoksa yeni en yakın hedef ara
+            // Hedef yoksa nişan ışını doğrultusundaki en yakın hedefi ara
             if (_currentTarget == null)
             {
                 Enemy closestEnemy = FindClosestEnemy();
@@ -230,60 +246,90 @@ namespace Game
             }
         }
 
-        private bool IsTargetInRange(Enemy enemy)
+        /// <summary>
+        /// Belirtilen düşmanın kulenin nişan ışını (BeamEffect) doğrultusunda olup olmadığını kontrol eder.
+        /// Kuleler sadece kendi koridorlarındaki ve ışının çarptığı düşmanlara hasar verebilir.
+        /// </summary>
+        private bool IsTargetInBeam(Enemy enemy)
         {
-            if (enemy == null) return false;
-            float distance = Vector3.Distance(transform.position, enemy.transform.position);
-            return distance <= AttackRange;
+            if (enemy == null || !enemy.gameObject.activeInHierarchy) return false;
+            if (enemy.HealthController != null && enemy.HealthController.IsDead) return false;
+
+            int laneIndex = GetTowerLaneIndex();
+            float maxBeamRange = beamEffect != null ? beamEffect.DefaultBeamLength : 1200f;
+
+            // 1. Koridor kontrolü: Kule aktif slottaysa sadece kendi koridorundaki düşmanları vurabilir
+            if (laneIndex >= 0 && enemy.LaneIndex >= 0)
+            {
+                if (enemy.LaneIndex != laneIndex)
+                    return false;
+            }
+
+            // 2. Kuleye göre lokal Y konumu kontrolü (Namludan yukarıda ve ışın menzili içinde olmalı)
+            Vector3 localPos = transform.InverseTransformPoint(enemy.transform.position);
+            if (localPos.y <= 5f || localPos.y > maxBeamRange)
+                return false;
+
+            // 3. Yatay hiza kontrolü (Işın genişliği sınırları)
+            float beamTolerance = beamEffect != null ? Mathf.Max(beamEffect.BeamWidth * 2f, 80f) : 80f;
+            if (Mathf.Abs(localPos.x) > beamTolerance)
+                return false;
+
+            return true;
         }
 
         /// <summary>
-        /// Saldırı menzilindeki en yakın düşmanı bulur.
+        /// Kulenin kendi koridorundaki veya nişan ışınıyla (BeamEffect) kesişen en yakın düşmanı bulur.
+        /// Işın doğrultusunda düşman yoksa kesinlikle hedef seçilmez ve düşmanlara hasar verilmez.
         /// </summary>
         public Enemy FindClosestEnemy()
         {
-            Collider[] hits = Physics.OverlapSphere(transform.position, AttackRange, enemyLayer);
+            if (tower == null || tower.MovementController == null)
+                return null;
+
+            int laneIndex = GetTowerLaneIndex();
+
+            // Kule aktif savaş slotunda değilse (MergeGrid içerisindeyse) hedef aramaz
+            if (onlyFireInActiveSlot && laneIndex < 0)
+                return null;
+
             Enemy closest = null;
             float minDistance = float.MaxValue;
 
-            for (int i = 0; i < hits.Length; i++)
+            // 1. Kendi koridorundaki (LaneIndex) canlı düşmanları tara (Öncelikli yöntem)
+            if (GameManager.Instance != null && laneIndex >= 0)
             {
-                Enemy enemy = hits[i].GetComponentInParent<Enemy>();
-                if (enemy == null)
+                List<Enemy> enemiesInLane = GameManager.Instance.GetEnemiesInLane(laneIndex);
+                for (int i = 0; i < enemiesInLane.Count; i++)
                 {
-                    enemy = hits[i].GetComponent<Enemy>();
-                }
+                    Enemy e = enemiesInLane[i];
+                    if (!IsTargetInBeam(e)) continue;
 
-                if (enemy != null && enemy.gameObject.activeInHierarchy)
-                {
-                    float dist = Vector3.Distance(transform.position, enemy.transform.position);
-                    if (dist < minDistance)
+                    Vector3 localPos = transform.InverseTransformPoint(e.transform.position);
+                    if (localPos.y < minDistance)
                     {
-                        minDistance = dist;
-                        closest = enemy;
+                        minDistance = localPos.y;
+                        closest = e;
                     }
                 }
             }
 
-            // 2D Physics fallback (2D Collider'lar kullanılıyorsa)
-            if (closest == null)
+            // 2. Geometrik Işın Kesişimi Kontrolü (Fallback / Serbest Düşman Doğrulaması)
+            if (closest == null && GameManager.Instance != null)
             {
-                Collider2D[] hits2D = Physics2D.OverlapCircleAll(new Vector2(transform.position.x, transform.position.y), AttackRange, enemyLayer);
-                for (int i = 0; i < hits2D.Length; i++)
+                IReadOnlyList<Enemy> allEnemies = GameManager.Instance.ActiveEnemies;
+                if (allEnemies != null)
                 {
-                    Enemy enemy = hits2D[i].GetComponentInParent<Enemy>();
-                    if (enemy == null)
+                    for (int i = 0; i < allEnemies.Count; i++)
                     {
-                        enemy = hits2D[i].GetComponent<Enemy>();
-                    }
+                        Enemy e = allEnemies[i];
+                        if (!IsTargetInBeam(e)) continue;
 
-                    if (enemy != null && enemy.gameObject.activeInHierarchy)
-                    {
-                        float dist = Vector2.Distance(new Vector2(transform.position.x, transform.position.y), (Vector2)enemy.transform.position);
-                        if (dist < minDistance)
+                        Vector3 localPos = transform.InverseTransformPoint(e.transform.position);
+                        if (localPos.y < minDistance)
                         {
-                            minDistance = dist;
-                            closest = enemy;
+                            minDistance = localPos.y;
+                            closest = e;
                         }
                     }
                 }
@@ -400,8 +446,12 @@ namespace Game
         {
             if (enemy == null) return;
 
-            // Düşmanın canını düşürme (EnemyData üzerinden)
-            if (enemy.Data != null)
+            // Düşmanın canını düşürme (EnemyHealthController veya EnemyData üzerinden)
+            if (enemy.HealthController != null)
+            {
+                enemy.HealthController.TakeDamage(damage);
+            }
+            else if (enemy.Data != null)
             {
                 float enemyArmor = Mathf.Max(0f, enemy.Data.Armor);
                 float netDamage = Mathf.Max(1f, damage - enemyArmor);

@@ -575,7 +575,7 @@ GameObject:
   - component: {fileID: 120937685}
   - component: {fileID: 120937684}
   m_Layer: 0
-  m_Name: Image (5)
+  m_Name: EnemyRoads_5
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -4542,7 +4542,7 @@ GameObject:
   - component: {fileID: 994473958}
   - component: {fileID: 994473960}
   m_Layer: 0
-  m_Name: Image
+  m_Name: EnemyRoads_0
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6089,7 +6089,7 @@ GameObject:
   - component: {fileID: 1205249223}
   - component: {fileID: 1205249224}
   m_Layer: 0
-  m_Name: GameObject
+  m_Name: EnemyRoads
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -6234,7 +6234,7 @@ GameObject:
   - component: {fileID: 1245015415}
   - component: {fileID: 1245015414}
   m_Layer: 0
-  m_Name: Image (4)
+  m_Name: EnemyRoads_4
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8058,7 +8058,7 @@ GameObject:
   - component: {fileID: 1642976283}
   - component: {fileID: 1642976285}
   m_Layer: 0
-  m_Name: Image (1)
+  m_Name: EnemyRoads_1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8230,6 +8230,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1706883742}
   - component: {fileID: 1706883741}
+  - component: {fileID: 1706883743}
   m_Layer: 0
   m_Name: GameManager
   m_TagString: Untagged
@@ -8249,9 +8250,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 4c7e114255bd1493cbdec290e2314414, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Game.GameManager
-  gameplayData: {fileID: 11400000, guid: a1a2e73641c044042a343cfa7724bf1b, type: 2}
+  gameplayData: {fileID: 0}
+  levelManager: {fileID: 1706883743}
+  currentLevelNumber: 1
+  targetLevelName: 
+  loadLevelOnStart: 1
   towerPrefab: {fileID: 5788786023262044159, guid: ce6743d5c646f4454a77e14a04dd7d79, type: 3}
-  enemyPrefab: {fileID: 0}
+  enemyPrefab: {fileID: 7244748319408314316, guid: 39fd4793ec1f249629e31d5353b50aed, type: 3}
   gridSlots:
   - {fileID: 1802454274}
   - {fileID: 1961250719}
@@ -8266,6 +8271,10 @@ MonoBehaviour:
   - {fileID: 996039776}
   - {fileID: 498820594}
   mergeGridTransform: {fileID: 234065132}
+  enemyRoadsParent: {fileID: 0}
+  enemyRoads: []
+  activeTowersBgTransform: {fileID: 0}
+  activeSlots: []
 --- !u!4 &1706883742
 Transform:
   m_ObjectHideFlags: 0
@@ -8281,6 +8290,20 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1706883743
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1706883740}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9480f4dc2b3bb6c31239f3e4795800d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Game.LevelManager
+  levelDatabase: {fileID: 11400000, guid: b24a98a95a73e12de43d6634211b6db1, type: 2}
+  currentLevelIndex: 0
 --- !u!1 &1732986241
 GameObject:
   m_ObjectHideFlags: 0
@@ -8506,7 +8529,7 @@ GameObject:
   - component: {fileID: 1754860376}
   - component: {fileID: 1754860378}
   m_Layer: 0
-  m_Name: Image (2)
+  m_Name: EnemyRoads_2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -10642,7 +10665,7 @@ GameObject:
   - component: {fileID: 2061621744}
   - component: {fileID: 2061621746}
   m_Layer: 0
-  m_Name: Image (3)
+  m_Name: EnemyRoads_3
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

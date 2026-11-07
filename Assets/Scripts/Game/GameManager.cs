@@ -19,6 +19,40 @@ namespace Game
         [Tooltip("Gameplay kule, düşman, pozisyon ve prefab verilerini barındıran ScriptableObject.")]
         [SerializeField] private GameplayData gameplayData;
 
+        [Header("Level Yönetimi (Level Manager & Database)")]
+        [Tooltip("Seviye veritabanı ve seviye geçişlerini yöneten LevelManager bileşeni.")]
+        [SerializeField] private LevelManager levelManager;
+        [Tooltip("Oynanacak seviye numarası (1-100). loadLevelOnStart true ise bu numara LevelManager üzerinden yüklenir.")]
+        [SerializeField] private int currentLevelNumber = 1;
+        [Tooltip("İsteğe bağlı: Inspector'dan doğrudan seviye adı veya GameplayId ile yükleme yapmak için kullanılır.")]
+        [SerializeField] private string targetLevelName;
+        [Tooltip("True ise Start anında seviye verisini LevelManager üzerinden otomatik yükler.")]
+        [SerializeField] private bool loadLevelOnStart = true;
+
+        public LevelManager LevelManager
+        {
+            get => levelManager;
+            set => levelManager = value;
+        }
+
+        public int CurrentLevelNumber
+        {
+            get => currentLevelNumber;
+            set => currentLevelNumber = value;
+        }
+
+        public string TargetLevelName
+        {
+            get => targetLevelName;
+            set => targetLevelName = value;
+        }
+
+        public bool LoadLevelOnStart
+        {
+            get => loadLevelOnStart;
+            set => loadLevelOnStart = value;
+        }
+
         [Header("Fallback / Standalone Prefabs")]
         [Tooltip("GameplayData içinde prefab tanımlanmadığında kullanılacak yedek kule prefabı.")]
         [SerializeField] private GameObject towerPrefab;
@@ -31,6 +65,19 @@ namespace Game
         [Tooltip("Opsiyonel MergeGrid kök objesi referansı.")]
         [SerializeField] private Transform mergeGridTransform;
 
+        [Header("Düşman Yolları & Aktif Savaş Alanı")]
+        [Tooltip("EnemyRoads objesi referansı. Boşsa sahnede otomatik aranır.")]
+        [SerializeField] private Transform enemyRoadsParent;
+        [Tooltip("EnemyRoads altındaki 6 koridor yolu (EnemyRoads_0 .. EnemyRoads_5).")]
+        [SerializeField] private List<Transform> enemyRoads = new List<Transform>();
+        [Tooltip("ActiveTowersBG kök objesi referansı. Boşsa sahnede otomatik aranır.")]
+        [SerializeField] private Transform activeTowersBgTransform;
+        [Tooltip("ActiveTowersBG altındaki 6 aktif savaş slotu (ActiveSlot_0 .. ActiveSlot_5).")]
+        [SerializeField] private List<Transform> activeSlots = new List<Transform>();
+
+        private readonly HashSet<int> _destroyedActiveSlotIndices = new HashSet<int>();
+        private int _nextSpawnLaneCycle = 0;
+
         #region Events (Observer Pattern)
         public static event Action<Tower> OnTowerSpawned;
         public static event Action<Enemy> OnEnemySpawned;
@@ -38,6 +85,7 @@ namespace Game
         public static event Action OnAllEnemiesSpawned;
         public static event Action<int, int> OnTowerSpawnProgress; // (current, total)
         public static event Action<int, int> OnEnemySpawnProgress; // (current, total)
+        public static event Action<int, Transform> OnActiveSlotDestroyed; // (laneIndex, destroyedSlot)
         #endregion
 
         #region Spawning State & Coroutine Handles
@@ -56,6 +104,19 @@ namespace Game
 
         public IGameFactory GameFactory { get; private set; }
         public Transform[] GridSlots => gridSlots;
+        public IReadOnlyList<Transform> EnemyRoads => enemyRoads;
+        public IReadOnlyList<Transform> ActiveSlots => activeSlots;
+        public IReadOnlyList<Enemy> ActiveEnemies
+        {
+            get
+            {
+                if (GameFactory != null && GameFactory.CreatedEnemies != null)
+                {
+                    return GameFactory.CreatedEnemies;
+                }
+                return Array.Empty<Enemy>();
+            }
+        }
 
         public GameplayData GameplayData
         {
@@ -74,12 +135,26 @@ namespace Game
             }
             Instance = this;
 
+            InitializeLevelManager();
             InitializeGridSlots();
+            InitializeEnemyRoadsAndSlots();
             GameFactory = new GameFactory(gridSlots);
         }
 
         private void Start()
         {
+            if (loadLevelOnStart || gameplayData == null)
+            {
+                if (!string.IsNullOrEmpty(targetLevelName))
+                {
+                    SetLevelByName(targetLevelName);
+                }
+                else
+                {
+                    SetLevelByNumber(currentLevelNumber);
+                }
+            }
+
             if (gameplayData != null)
             {
                 SpawnFromGameplayData();
@@ -91,6 +166,96 @@ namespace Game
             {
                 CreateTowerOnEmptySlot();
             }
+
+            // Geriye dönük uyumluluk: Doğrudan prefab atanmışsa tekli düşman üretimi
+            if (enemyPrefab != null)
+            {
+                CreateEnemy();
+            }
+        }
+
+        /// <summary>
+        /// LevelManager referansını doğrular; sahnede yoksa otomatik bağlar veya oluşturur.
+        /// </summary>
+        public void InitializeLevelManager()
+        {
+            if (levelManager == null)
+            {
+                levelManager = GetComponent<LevelManager>() ?? FindAnyObjectByType<LevelManager>();
+                if (levelManager == null)
+                {
+                    levelManager = gameObject.AddComponent<LevelManager>();
+                }
+            }
+        }
+
+        /// <summary>
+        /// LevelManager aracılığıyla 0-tabanlı seviye indeksine göre (0 = 1. Seviye) GameplayData'yı yükler ve atamasını yapar.
+        /// </summary>
+        public bool SetLevelByIndex(int levelIndex)
+        {
+            InitializeLevelManager();
+
+            GameplayData loaded = levelManager != null ? levelManager.SelectLevelByIndex(levelIndex) : null;
+            if (loaded == null)
+            {
+                loaded = Resources.Load<GameplayData>($"ScriptableObjects/Levels/GameplayData_Level{levelIndex + 1:D02}");
+            }
+
+            if (loaded != null)
+            {
+                gameplayData = loaded;
+                currentLevelNumber = levelIndex + 1;
+                targetLevelName = loaded.GameplayId;
+                Debug.Log($"[{nameof(GameManager)}] LevelManager üzerinden Seviye İndeksi [{levelIndex}] GameplayData atandı: {gameplayData.GameplayId} (Kule: {gameplayData.TowerCount}, Düşman: {gameplayData.EnemyCount})");
+                return true;
+            }
+
+            Debug.LogWarning($"[{nameof(GameManager)}] LevelManager üzerinden Seviye İndeksi [{levelIndex}] bulunamadı!");
+            return false;
+        }
+
+        /// <summary>
+        /// LevelManager aracılığıyla 1-tabanlı seviye numarasına göre (1 = 1. Seviye) GameplayData'yı yükler ve atamasını yapar.
+        /// </summary>
+        public bool SetLevelByNumber(int levelNumber)
+        {
+            return SetLevelByIndex(levelNumber - 1);
+        }
+
+        /// <summary>
+        /// LevelManager aracılığıyla seviye adına veya GameplayId değerine göre (büyük/küçük harf duyarsız) GameplayData'yı yükler ve atamasını yapar.
+        /// </summary>
+        public bool SetLevelByName(string levelNameOrId)
+        {
+            if (string.IsNullOrEmpty(levelNameOrId))
+            {
+                Debug.LogWarning($"[{nameof(GameManager)}] SetLevelByName çağrıldı ancak seviye adı boş!");
+                return false;
+            }
+
+            InitializeLevelManager();
+
+            GameplayData loaded = levelManager != null ? levelManager.SelectLevelByName(levelNameOrId) : null;
+            if (loaded != null)
+            {
+                gameplayData = loaded;
+                currentLevelNumber = levelManager != null ? levelManager.CurrentLevelNumber : currentLevelNumber;
+                targetLevelName = levelNameOrId;
+                Debug.Log($"[{nameof(GameManager)}] LevelManager üzerinden Seviye Adı ['{levelNameOrId}'] GameplayData atandı: {gameplayData.GameplayId} (Kule: {gameplayData.TowerCount}, Düşman: {gameplayData.EnemyCount})");
+                return true;
+            }
+
+            Debug.LogWarning($"[{nameof(GameManager)}] LevelManager üzerinden Seviye Adı ['{levelNameOrId}'] bulunamadı!");
+            return false;
+        }
+
+        /// <summary>
+        /// Geriye dönük uyumluluk: Seviye numarasına göre GameplayData yükler.
+        /// </summary>
+        public bool LoadLevel(int levelNumber)
+        {
+            return SetLevelByNumber(levelNumber);
         }
 
         private void OnDisable()
@@ -146,7 +311,239 @@ namespace Game
         }
 
         /// <summary>
-        /// Sahnedeki tüm geçerli slotları (MergeGrid ve ActiveSlots dahil) döner.
+        /// Sahnedeki EnemyRoads altındaki 6 koridoru ve ActiveTowersBG altındaki 6 slotu hiyerarşik sırayla listeler.
+        /// </summary>
+        public void InitializeEnemyRoadsAndSlots()
+        {
+            // 1. EnemyRoads koridorlarını topla
+            if (enemyRoadsParent == null)
+            {
+                GameObject roadsObj = GameObject.Find("EnemyRoads");
+                if (roadsObj != null)
+                {
+                    enemyRoadsParent = roadsObj.transform;
+                }
+            }
+
+            if (enemyRoadsParent != null)
+            {
+                enemyRoads.Clear();
+                for (int i = 0; i < enemyRoadsParent.childCount; i++)
+                {
+                    enemyRoads.Add(enemyRoadsParent.GetChild(i));
+                }
+            }
+
+            // 2. ActiveTowersBG aktif slotlarını topla
+            if (activeTowersBgTransform == null)
+            {
+                GameObject activeBg = GameObject.Find("ActiveTowersBG");
+                if (activeBg != null)
+                {
+                    activeTowersBgTransform = activeBg.transform;
+                }
+            }
+
+            if (activeTowersBgTransform != null)
+            {
+                activeSlots.Clear();
+                for (int i = 0; i < activeTowersBgTransform.childCount; i++)
+                {
+                    activeSlots.Add(activeTowersBgTransform.GetChild(i));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Verilen slotun ActiveTowersBG koridor indeksini döner (0-5). Aktif slot değilse -1 döner.
+        /// </summary>
+        public int GetLaneOfSlot(Transform slot)
+        {
+            if (slot == null) return -1;
+            if (activeSlots == null || activeSlots.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            if (activeSlots != null)
+            {
+                for (int i = 0; i < activeSlots.Count; i++)
+                {
+                    if (activeSlots[i] == slot || activeSlots[i] == slot.parent)
+                    {
+                        return i;
+                    }
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Belirtilen koridordaki (0-5) EnemyRoads transform nesnesini döner.
+        /// </summary>
+        public Transform GetEnemyRoad(int laneIndex)
+        {
+            if (enemyRoads == null || enemyRoads.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            if (enemyRoads != null && enemyRoads.Count > 0)
+            {
+                int index = Mathf.Clamp(laneIndex, 0, enemyRoads.Count - 1);
+                return enemyRoads[index];
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Belirtilen koridordaki (0-5) ActiveSlot transform nesnesini döner.
+        /// </summary>
+        public Transform GetActiveSlot(int laneIndex)
+        {
+            if (activeSlots == null || activeSlots.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            if (activeSlots != null && activeSlots.Count > 0)
+            {
+                int index = Mathf.Clamp(laneIndex, 0, activeSlots.Count - 1);
+                return activeSlots[index];
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Belirtilen koridordaki ActiveSlot içerisinde canlı bir kule olup olmadığını kontrol eder ve döner.
+        /// </summary>
+        public Tower GetTowerAtActiveSlot(int laneIndex)
+        {
+            Transform slot = GetActiveSlot(laneIndex);
+            if (slot == null || !slot.gameObject.activeInHierarchy || IsActiveSlotDestroyed(laneIndex))
+            {
+                return null;
+            }
+
+            Tower tower = slot.GetComponentInChildren<Tower>();
+            if (tower != null && tower.gameObject.activeInHierarchy)
+            {
+                if (tower.HealthController == null || !tower.HealthController.IsDead)
+                {
+                    return tower;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Belirtilen koridorda yürüyen veya bulunan tüm canlı düşmanları döner.
+        /// </summary>
+        public List<Enemy> GetEnemiesInLane(int laneIndex)
+        {
+            List<Enemy> list = new List<Enemy>();
+            if (GameFactory == null || GameFactory.CreatedEnemies == null)
+            {
+                return list;
+            }
+
+            IReadOnlyList<Enemy> created = GameFactory.CreatedEnemies;
+            for (int i = 0; i < created.Count; i++)
+            {
+                Enemy e = created[i];
+                if (e != null && e.gameObject.activeInHierarchy)
+                {
+                    if (e.HealthController != null && e.HealthController.IsDead)
+                        continue;
+
+                    if (e.LaneIndex == laneIndex)
+                    {
+                        list.Add(e);
+                    }
+                }
+            }
+
+            return list;
+        }
+
+        /// <summary>
+        /// Belirtilen koridordaki aktif kule slotunun yok edilip edilmediğini kontrol eder.
+        /// </summary>
+        public bool IsActiveSlotDestroyed(int laneIndex)
+        {
+            if (_destroyedActiveSlotIndices.Contains(laneIndex))
+                return true;
+
+            Transform slot = GetActiveSlot(laneIndex);
+            if (slot != null && !slot.gameObject.activeInHierarchy)
+                return true;
+
+            return false;
+        }
+
+        /// <summary>
+        /// Verilen slotun yok edilmiş aktif bir slot olup olmadığını kontrol eder.
+        /// </summary>
+        public bool IsSlotDestroyed(Transform slot)
+        {
+            if (slot == null) return false;
+            if (!slot.gameObject.activeInHierarchy) return true;
+
+            int lane = GetLaneOfSlot(slot);
+            if (lane >= 0)
+            {
+                return IsActiveSlotDestroyed(lane);
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Düşman yolunun sonuna geldiğinde kule yoksa, o koridordaki ActiveSlot objesini yok eder.
+        /// Oyuncu artık oraya kule yerleştiremez.
+        /// </summary>
+        public void DestroyActiveSlot(int laneIndex)
+        {
+            if (activeSlots == null || activeSlots.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            if (laneIndex < 0 || laneIndex >= activeSlots.Count)
+                return;
+
+            Transform slot = activeSlots[laneIndex];
+            _destroyedActiveSlotIndices.Add(laneIndex);
+
+            if (slot != null)
+            {
+                // Slot içinde herhangi bir kule kalmışsa imha et
+                Tower tower = slot.GetComponentInChildren<Tower>();
+                if (tower != null)
+                {
+                    if (tower.HealthController != null)
+                    {
+                        tower.HealthController.TakeDamage(99999f);
+                    }
+                    else
+                    {
+                        Destroy(tower.gameObject);
+                    }
+                }
+
+                // Slot objesini tamamen kapat / devre dışı bırak
+                slot.gameObject.SetActive(false);
+                Debug.LogWarning($"[{nameof(GameManager)}] Koridor {laneIndex} aktif slotu ({slot.name}) düşman tarafından imha edildi! Oyuncu artık buraya kule yerleştiremez.");
+                OnActiveSlotDestroyed?.Invoke(laneIndex, slot);
+            }
+        }
+
+        /// <summary>
+        /// Sahnedeki tüm geçerli slotları (MergeGrid ve ActiveSlots dahil, yok edilenler hariç) döner.
         /// </summary>
         public List<Transform> GetAllAvailableSlots()
         {
@@ -160,14 +557,17 @@ namespace Game
                 }
             }
 
-            GameObject activeBg = GameObject.Find("ActiveTowersBG");
-            if (activeBg != null)
+            if (activeSlots == null || activeSlots.Count == 0)
             {
-                Transform[] activeChildren = activeBg.GetComponentsInChildren<Transform>(true);
-                for (int i = 0; i < activeChildren.Length; i++)
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            if (activeSlots != null)
+            {
+                for (int i = 0; i < activeSlots.Count; i++)
                 {
-                    Transform t = activeChildren[i];
-                    if (t != activeBg.transform && t.name.IndexOf("Slot", StringComparison.OrdinalIgnoreCase) >= 0 && !list.Contains(t))
+                    Transform t = activeSlots[i];
+                    if (t != null && t.gameObject.activeInHierarchy && !IsActiveSlotDestroyed(i) && !list.Contains(t))
                     {
                         list.Add(t);
                     }
@@ -263,6 +663,163 @@ namespace Game
             }
             return newTower;
         }
+
+        /// <summary>
+        /// Sahnede veya belirtilen pozisyonda yeni bir düşman oluşturur (Kuledeki CreateTowerOnEmptySlot mantığıyla).
+        /// </summary>
+        public Enemy CreateEnemy(EnemyDataSO enemyDataSO = null, Vector3 spawnPosition = default, Transform parent = null)
+        {
+            if (parent != null)
+            {
+                EnemyDataSO customDataSO = enemyDataSO != null ? enemyDataSO : (gameplayData != null ? gameplayData.DefaultEnemyDataSO : null);
+                if (customDataSO == null) customDataSO = Resources.Load<EnemyDataSO>("ScriptableObjects/Enemies/EnemyData_01");
+                GameObject customPrefab = GetEnemyPrefab();
+                if (customPrefab == null) return null;
+                Vector3 pos = spawnPosition != default ? spawnPosition : Vector3.zero;
+                return GameFactory.CreateEnemy(customPrefab, customDataSO, pos, Quaternion.identity, parent);
+            }
+
+            if (enemyRoads == null || enemyRoads.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            int lane = _nextSpawnLaneCycle;
+            if (enemyRoads != null && enemyRoads.Count > 0)
+            {
+                _nextSpawnLaneCycle = (_nextSpawnLaneCycle + 1) % enemyRoads.Count;
+            }
+
+            return CreateEnemyAtLane(lane, enemyDataSO);
+        }
+
+        /// <summary>
+        /// Belirtilen koridor yolunda (EnemyRoads_0 .. EnemyRoads_5) yukarıdan aşağıya doğru düşman oluşturur.
+        /// Düşman direkt olarak o koridor yolunun bir alt objesi (child) olarak yerleştirilir.
+        /// </summary>
+        public Enemy CreateEnemyAtLane(int laneIndex = 0, EnemyDataSO enemyDataSO = null)
+        {
+            if (enemyRoads == null || enemyRoads.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            int validLane = 0;
+            Transform roadParent = null;
+            if (enemyRoads != null && enemyRoads.Count > 0)
+            {
+                validLane = Mathf.Abs(laneIndex) % enemyRoads.Count;
+                roadParent = enemyRoads[validLane];
+            }
+            else
+            {
+                roadParent = GetEnemyParent();
+            }
+
+            EnemyDataSO dataSO = enemyDataSO != null ? enemyDataSO : (gameplayData != null ? gameplayData.DefaultEnemyDataSO : null);
+            if (dataSO == null)
+            {
+                dataSO = Resources.Load<EnemyDataSO>("ScriptableObjects/Enemies/EnemyData_01");
+            }
+
+            GameObject prefab = GetEnemyPrefab();
+            if (prefab == null)
+            {
+                Debug.LogWarning($"[{nameof(GameManager)}] Düşman prefabı bulunamadı!");
+                return null;
+            }
+
+            Vector3 spawnPos = Vector3.zero;
+            if (roadParent is RectTransform roadRect)
+            {
+                spawnPos = new Vector3(0f, roadRect.rect.yMax, 0f);
+            }
+            else
+            {
+                spawnPos = new Vector3(0f, 500f, 0f);
+            }
+
+            Enemy newEnemy = GameFactory.CreateEnemy(prefab, dataSO, spawnPos, Quaternion.identity, roadParent);
+            if (newEnemy != null)
+            {
+                newEnemy.LaneIndex = validLane;
+                newEnemy.RoadTransform = roadParent;
+                newEnemy.Initialize(dataSO != null ? dataSO.GetClonedData() : newEnemy.Data, validLane, roadParent);
+
+                if (newEnemy.transform is RectTransform enemyRect)
+                {
+                    enemyRect.anchoredPosition = spawnPos;
+                    enemyRect.localPosition = new Vector3(spawnPos.x, spawnPos.y, 0f);
+                    enemyRect.localScale = Vector3.one;
+                }
+
+                OnEnemySpawned?.Invoke(newEnemy);
+                Debug.Log($"[{nameof(GameManager)}] Düşman koridor {validLane} ({roadParent.name}) alt objesi olarak oluşturuldu: {newEnemy.name} -> Spawn: {spawnPos}");
+            }
+            return newEnemy;
+        }
+
+        /// <summary>
+        /// Düşmanlar için varsayılan spawn pozisyonunu belirler.
+        /// </summary>
+        public Vector3 GetDefaultEnemySpawnPosition()
+        {
+            return GetLaneSpawnPosition(0);
+        }
+
+        /// <summary>
+        /// Belirtilen lane (0-5) için koridor yolunun en üst sınırındaki spawn pozisyonunu döner.
+        /// </summary>
+        public Vector3 GetLaneSpawnPosition(int laneIndex)
+        {
+            Transform road = GetEnemyRoad(laneIndex);
+            if (road is RectTransform roadRect)
+            {
+                return new Vector3(0f, roadRect.rect.yMax, 0f);
+            }
+
+            Transform slot = GetActiveSlot(laneIndex);
+            if (slot is RectTransform slotRect)
+            {
+                return new Vector3(slotRect.anchoredPosition.x, 450f, 0f);
+            }
+
+            float[] laneX = new float[] { -375f, -225f, -75f, 75f, 225f, 375f };
+            float x = laneX[Mathf.Clamp(laneIndex, 0, laneX.Length - 1)];
+            return new Vector3(x, 450f, 0f);
+        }
+
+        /// <summary>
+        /// Düşmanların ekleneceği Canvas ebeveyn konteynerini bulur.
+        /// </summary>
+        public Transform GetEnemyParent()
+        {
+            GameObject gameplayScreen = GameObject.Find("Gameplay");
+            if (gameplayScreen != null)
+            {
+                Transform container = gameplayScreen.transform.Find("EnemyContainer");
+                if (container == null)
+                {
+                    GameObject newContainer = new GameObject("EnemyContainer", typeof(RectTransform));
+                    newContainer.transform.SetParent(gameplayScreen.transform, false);
+                    RectTransform rect = newContainer.GetComponent<RectTransform>();
+                    rect.anchorMin = Vector2.zero;
+                    rect.anchorMax = Vector2.one;
+                    rect.sizeDelta = Vector2.zero;
+                    newContainer.transform.SetSiblingIndex(Mathf.Max(0, gameplayScreen.transform.childCount - 2));
+                    container = newContainer.transform;
+                }
+                return container;
+            }
+
+            if (mergeGridTransform != null && mergeGridTransform.parent != null)
+            {
+                return mergeGridTransform.parent;
+            }
+
+            Canvas canvas = FindAnyObjectByType<Canvas>();
+            return canvas != null ? canvas.transform : null;
+        }
         #endregion
 
         #region Prefab Resolution Helpers
@@ -279,7 +836,7 @@ namespace Game
         }
 
         /// <summary>
-        /// Öncelik sırasına göre düşman prefabını döner: SpawnData -> GameplayData Default -> GameManager Fallback
+        /// Öncelik sırasına göre düşman prefabını döner: SpawnData -> GameplayData Default -> GameManager Fallback -> Resources Fallback
         /// </summary>
         public GameObject GetEnemyPrefab(EnemySpawnData spawnData = null)
         {
@@ -287,7 +844,32 @@ namespace Game
                 return spawnData.Prefab;
             if (gameplayData != null && gameplayData.DefaultEnemyPrefab != null)
                 return gameplayData.DefaultEnemyPrefab;
-            return enemyPrefab;
+            if (enemyPrefab != null)
+                return enemyPrefab;
+
+            // SO ismine veya fallback'e göre Resources'tan Monster prefab'ı yükle
+            string prefabName = "Monster01_Prefab";
+            if (spawnData != null && spawnData.DataSO != null)
+            {
+                System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(spawnData.DataSO.name, @"EnemyData_(\d+)");
+                if (match.Success)
+                {
+                    prefabName = $"Monster{match.Groups[1].Value}_Prefab";
+                }
+            }
+
+            GameObject loaded = Resources.Load<GameObject>($"Prefabs/Monsters/{prefabName}");
+            if (loaded == null)
+            {
+                loaded = Resources.Load<GameObject>("Prefabs/Monsters/Monster01_Prefab");
+            }
+
+            if (loaded != null && enemyPrefab == null)
+            {
+                enemyPrefab = loaded;
+            }
+
+            return loaded;
         }
         #endregion
 
@@ -349,11 +931,25 @@ namespace Game
 
             Debug.Log($"[{nameof(GameManager)}] Gameplay başlatılıyor: {gameplayData.GameplayId}");
 
-            // 1. Kuleleri anında ve sıralı olarak oluştur
-            CreateAllTowersSequentially();
+            // 1. Kuleleri anında ve sıralı olarak oluştur (TowerCount > 0 ise)
+            if (gameplayData.TowerCount > 0)
+            {
+                CreateAllTowersSequentially();
+            }
+            else
+            {
+                Debug.Log($"[{nameof(GameManager)}] TowerCount 0 olduğu için kule oluşturulmadı.");
+            }
 
-            // 2. Düşmanları dalga gecikmeleriyle sıralı olarak başlat
-            StartSequentialEnemySpawn(useConfiguredDelays: true);
+            // 2. Düşmanları dalga gecikmeleriyle sıralı olarak başlat (EnemyCount > 0 ise)
+            if (gameplayData.EnemyCount > 0)
+            {
+                StartSequentialEnemySpawn(useConfiguredDelays: true);
+            }
+            else
+            {
+                Debug.Log($"[{nameof(GameManager)}] EnemyCount 0 olduğu için düşman oluşturulmadı.");
+            }
         }
         #endregion
 
@@ -467,6 +1063,12 @@ namespace Game
             }
 
             int targetCount = gameplayData.TowerCount;
+            if (targetCount <= 0)
+            {
+                _currentTowerIndex = 0;
+                return new List<Tower>();
+            }
+
             List<Tower> createdTowers = new List<Tower>(targetCount);
             for (int i = 0; i < targetCount; i++)
             {
@@ -488,6 +1090,10 @@ namespace Game
         public Coroutine StartSequentialTowerSpawn(float interval = 0.3f)
         {
             StopSequentialTowerSpawn();
+            if (gameplayData != null && gameplayData.TowerCount <= 0)
+            {
+                return null;
+            }
             _towerSpawnCoroutine = StartCoroutine(CreateTowersSequentiallyCoroutine(interval));
             return _towerSpawnCoroutine;
         }
@@ -497,7 +1103,7 @@ namespace Game
         /// </summary>
         public IEnumerator CreateTowersSequentiallyCoroutine(float interval = 0.3f)
         {
-            if (gameplayData == null || gameplayData.Towers == null)
+            if (gameplayData == null || gameplayData.Towers == null || gameplayData.TowerCount <= 0)
             {
                 _towerSpawnCoroutine = null;
                 yield break;
@@ -557,7 +1163,7 @@ namespace Game
         }
 
         /// <summary>
-        /// GameplayData içerisindeki belirtilen indeksteki EnemyDataSO, pozisyon ve rotasyon verilerini kullanarak düşman üretir.
+        /// GameplayData içerisindeki belirtilen indeksteki EnemyDataSO ve koridor yolunu kullanarak düşman üretir.
         /// </summary>
         public Enemy CreateEnemyAtIndex(int index)
         {
@@ -574,35 +1180,24 @@ namespace Game
                 return null;
             }
 
+            if (enemyRoads == null || enemyRoads.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
             EnemySpawnData spawnData = gameplayData.GetEnemySpawnData(index);
-            if (spawnData == null)
+            EnemyDataSO dataSO = spawnData != null && spawnData.DataSO != null ? spawnData.DataSO : (gameplayData.DefaultEnemyDataSO ?? Resources.Load<EnemyDataSO>("ScriptableObjects/Enemies/EnemyData_01"));
+
+            int laneIndex = index;
+            if (enemyRoads != null && enemyRoads.Count > 0)
             {
-                Debug.LogWarning($"[{nameof(GameManager)}] İndeks {index} altındaki EnemySpawnData null!");
-                return null;
+                laneIndex = index % enemyRoads.Count;
             }
 
-            EnemyDataSO dataSO = spawnData.DataSO != null ? spawnData.DataSO : gameplayData.DefaultEnemyDataSO;
-            GameObject prefab = GetEnemyPrefab(spawnData);
-
-            if (prefab == null)
-            {
-                Debug.LogWarning($"[{nameof(GameManager)}] İndeks {index} düşman üretimi için geçerli bir prefab bulunamadı!");
-                return null;
-            }
-
-            Vector3 spawnPosition = spawnData.SpawnPosition;
-            if (spawnPosition == Vector3.zero && gameplayData.EnemySpawnPositions != null && gameplayData.EnemySpawnPositions.Length > 0)
-            {
-                spawnPosition = gameplayData.EnemySpawnPositions[index % gameplayData.EnemySpawnPositions.Length];
-            }
-
-            Quaternion spawnRotation = spawnData.SpawnRotation;
-
-            Enemy enemy = GameFactory.CreateEnemy(prefab, dataSO, spawnPosition, spawnRotation);
+            Enemy enemy = CreateEnemyAtLane(laneIndex, dataSO);
             if (enemy != null)
             {
-                OnEnemySpawned?.Invoke(enemy);
-                Debug.Log($"[{nameof(GameManager)}] Sıralı düşman oluşturuldu [{index + 1}/{targetCount}]: {(dataSO != null ? dataSO.name : "İsimsiz SO")} -> Pozisyon: {spawnPosition}");
+                Debug.Log($"[{nameof(GameManager)}] Sıralı düşman oluşturuldu [{index + 1}/{targetCount}]: {(dataSO != null ? dataSO.name : "İsimsiz SO")} -> Koridor {laneIndex}");
             }
             return enemy;
         }
@@ -619,6 +1214,12 @@ namespace Game
             }
 
             int targetCount = gameplayData.EnemyCount;
+            if (targetCount <= 0)
+            {
+                _currentEnemyIndex = 0;
+                return new List<Enemy>();
+            }
+
             List<Enemy> createdEnemies = new List<Enemy>(targetCount);
             for (int i = 0; i < targetCount; i++)
             {
@@ -640,6 +1241,10 @@ namespace Game
         public Coroutine StartSequentialEnemySpawn(bool useConfiguredDelays = true, float defaultInterval = 1f)
         {
             StopSequentialEnemySpawn();
+            if (gameplayData != null && gameplayData.EnemyCount <= 0)
+            {
+                return null;
+            }
             _enemySpawnCoroutine = StartCoroutine(CreateEnemiesSequentiallyCoroutine(useConfiguredDelays, defaultInterval));
             return _enemySpawnCoroutine;
         }
@@ -649,7 +1254,7 @@ namespace Game
         /// </summary>
         public IEnumerator CreateEnemiesSequentiallyCoroutine(bool useConfiguredDelays = true, float defaultInterval = 1f)
         {
-            if (gameplayData == null || gameplayData.Enemies == null)
+            if (gameplayData == null || gameplayData.Enemies == null || gameplayData.EnemyCount <= 0)
             {
                 _enemySpawnCoroutine = null;
                 yield break;

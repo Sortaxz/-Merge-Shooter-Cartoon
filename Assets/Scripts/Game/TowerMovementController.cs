@@ -200,6 +200,11 @@ namespace Game
 
             // 1. En uygun hedef slotu tespit et (MergeGrid ve ActiveTowersBG dahil)
             Transform targetSlot = FindBestSlot(pointerPos);
+            if (targetSlot != null && GameManager.Instance != null && GameManager.Instance.IsSlotDestroyed(targetSlot))
+            {
+                targetSlot = null;
+            }
+
             Tower targetTower = null;
 
             if (targetSlot != null)
@@ -368,7 +373,8 @@ namespace Game
             for (int i = 0; i < allSlots.Count; i++)
             {
                 Transform slot = allSlots[i];
-                if (slot == null) continue;
+                if (slot == null || !slot.gameObject.activeInHierarchy) continue;
+                if (GameManager.Instance != null && GameManager.Instance.IsSlotDestroyed(slot)) continue;
 
                 Vector2 slotScreenPos = RectTransformUtility.WorldToScreenPoint(cam, slot.position);
                 float distToTower = Vector2.Distance(slotScreenPos, towerScreenPos);
@@ -449,7 +455,10 @@ namespace Game
                     Transform t = activeChildren[i];
                     if (t != activeBg.transform && t.name.IndexOf("Slot", StringComparison.OrdinalIgnoreCase) >= 0 && !list.Contains(t))
                     {
-                        list.Add(t);
+                        if (t.gameObject.activeInHierarchy && (GameManager.Instance == null || !GameManager.Instance.IsSlotDestroyed(t)))
+                        {
+                            list.Add(t);
+                        }
                     }
                 }
             }

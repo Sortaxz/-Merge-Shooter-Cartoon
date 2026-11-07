@@ -60,21 +60,21 @@ namespace Game.Data
 
         /// <summary>
         /// Bu seviyede oluşturulacak toplam kule sayısı.
-        /// Eğer towerCount 0 veya daha küçükse güvenli olarak towers listesinin eleman sayısı döner.
+        /// Değeri 0 veya negatif ise kesinlikle kule oluşturulmaz (0 döner).
         /// </summary>
         public int TowerCount
         {
-            get => towerCount > 0 ? towerCount : (towers != null ? towers.Count : 0);
+            get => Mathf.Max(0, towerCount);
             set => towerCount = Mathf.Max(0, value);
         }
 
         /// <summary>
         /// Bu seviyede oluşturulacak toplam düşman sayısı.
-        /// Eğer enemyCount 0 veya daha küçükse güvenli olarak enemies listesinin eleman sayısı döner.
+        /// Değeri 0 veya negatif ise kesinlikle düşman oluşturulmaz (0 döner).
         /// </summary>
         public int EnemyCount
         {
-            get => enemyCount > 0 ? enemyCount : (enemies != null ? enemies.Count : 0);
+            get => Mathf.Max(0, enemyCount);
             set => enemyCount = Mathf.Max(0, value);
         }
 
@@ -147,7 +147,7 @@ namespace Game.Data
         /// </summary>
         public TowerSpawnData GetTowerSpawnData(int index)
         {
-            if (towers == null || towers.Count == 0)
+            if (TowerCount <= 0 || towers == null || towers.Count == 0)
                 return null;
 
             if (index < 0 || index >= TowerCount)
@@ -162,7 +162,7 @@ namespace Game.Data
         /// </summary>
         public EnemySpawnData GetEnemySpawnData(int index)
         {
-            if (enemies == null || enemies.Count == 0)
+            if (EnemyCount <= 0 || enemies == null || enemies.Count == 0)
                 return null;
 
             if (index < 0 || index >= EnemyCount)
@@ -178,7 +178,7 @@ namespace Game.Data
         {
             int count = TowerCount;
             List<TowerSpawnData> result = new List<TowerSpawnData>(count);
-            if (towers == null || towers.Count == 0)
+            if (count <= 0 || towers == null || towers.Count == 0)
                 return result;
 
             for (int i = 0; i < count; i++)
@@ -195,7 +195,7 @@ namespace Game.Data
         {
             int count = EnemyCount;
             List<EnemySpawnData> result = new List<EnemySpawnData>(count);
-            if (enemies == null || enemies.Count == 0)
+            if (count <= 0 || enemies == null || enemies.Count == 0)
                 return result;
 
             for (int i = 0; i < count; i++)
