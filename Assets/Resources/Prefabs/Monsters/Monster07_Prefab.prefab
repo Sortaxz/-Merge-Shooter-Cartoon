@@ -148,12 +148,12 @@ MonoBehaviour:
   data:
     id: 
     entityName: 
-    maxHealth: 0
-    currentHealth: 0
-    armor: 0
-    blockChance: 0
-    moveSpeed: 2
-    damage: 5
+    maxHealth: 600
+    currentHealth: 600
+    armor: 12
+    blockChance: 12
+    moveSpeed: 1.1
+    damage: 35
     attackRange: 2
     fireRate: 1
     magazineCapacity: 5

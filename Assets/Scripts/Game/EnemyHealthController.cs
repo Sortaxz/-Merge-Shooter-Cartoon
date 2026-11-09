@@ -68,6 +68,10 @@ namespace Game
             enemy = parentEnemy;
             if (enemy != null && enemy.Data != null)
             {
+                if (enemy.Data.MaxHealth <= 0f)
+                {
+                    enemy.Data.MaxHealth = 100f;
+                }
                 if (enemy.Data.CurrentHealth <= 0f && enemy.Data.MaxHealth > 0f)
                 {
                     enemy.Data.CurrentHealth = enemy.Data.MaxHealth;

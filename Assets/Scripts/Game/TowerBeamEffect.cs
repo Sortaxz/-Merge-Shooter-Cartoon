@@ -152,29 +152,35 @@ namespace Game
                     {
                         targetMat.SetColor(PropColor, beamColor);
                     }
+                    if (bulletTexture != null && targetMat.HasProperty(PropMainTex))
+                    {
+                        targetMat.SetTexture(PropMainTex, bulletTexture);
+                    }
                 }
 
-                if (isDualBeam)
+                Transform existingChild = transform.Find("SecondBeam");
+                if (existingChild != null)
                 {
-                    EnsureSecondLineRenderer();
-                    SynchronizeSecondLineRenderer();
+                    _secondLineRenderer = existingChild.GetComponent<LineRenderer>();
                     if (_secondLineRenderer != null)
                     {
-                        _secondLineRenderer.enabled = true;
+                        _secondLineRenderer.enabled = isDualBeam;
+                        SynchronizeSecondLineRenderer();
                     }
                 }
-                else
+#if UNITY_EDITOR
+                else if (isDualBeam && !Application.isPlaying)
                 {
-                    if (_secondLineRenderer != null)
+                    UnityEditor.EditorApplication.delayCall += () =>
                     {
-                        _secondLineRenderer.enabled = false;
-                    }
-                    Transform orphan = transform.Find("SecondBeam");
-                    if (orphan != null)
-                    {
-                        orphan.gameObject.SetActive(false);
-                    }
+                        if (this != null && isDualBeam)
+                        {
+                            EnsureSecondLineRenderer();
+                            UpdateBeamPositions();
+                        }
+                    };
                 }
+#endif
 
                 UpdateBeamPositions();
             }
@@ -426,10 +432,9 @@ namespace Game
             _secondLineRenderer.startColor = lineRenderer.startColor;
             _secondLineRenderer.endColor = lineRenderer.endColor;
             _secondLineRenderer.colorGradient = lineRenderer.colorGradient;
+            _secondLineRenderer.widthMultiplier = 1f;
             _secondLineRenderer.startWidth = lineRenderer.startWidth;
             _secondLineRenderer.endWidth = lineRenderer.endWidth;
-            _secondLineRenderer.widthMultiplier = lineRenderer.widthMultiplier;
-            _secondLineRenderer.widthCurve = lineRenderer.widthCurve;
             _secondLineRenderer.numCornerVertices = lineRenderer.numCornerVertices;
             _secondLineRenderer.numCapVertices = lineRenderer.numCapVertices;
             _secondLineRenderer.shadowCastingMode = lineRenderer.shadowCastingMode;
@@ -632,53 +637,74 @@ namespace Game
             // Dokunun sünmeden mesafeye göre eşit aralıklarla tekrarlanması (Tiling)
             float tiling = Mathf.Max(1f, currentLength / bulletSpacing);
 
-            if (_materialInstance != null)
+            Material targetMat = _materialInstance != null ? _materialInstance : lineRenderer.sharedMaterial;
+            if (targetMat != null)
             {
-                if (_materialInstance.HasProperty(PropTiling))
+                if (targetMat.HasProperty(PropTiling))
                 {
-                    _materialInstance.SetFloat(PropTiling, tiling);
+                    targetMat.SetFloat(PropTiling, tiling);
                 }
-                if (_materialInstance.HasProperty(PropScrollSpeed))
+                if (targetMat.HasProperty(PropScrollSpeed))
                 {
-                    _materialInstance.SetFloat(PropScrollSpeed, scrollSpeed);
+                    targetMat.SetFloat(PropScrollSpeed, scrollSpeed);
                 }
-                _materialInstance.mainTextureScale = Vector2.one;
+                if (targetMat.HasProperty(PropColor))
+                {
+                    targetMat.SetColor(PropColor, beamColor);
+                }
+                if (bulletTexture != null && targetMat.HasProperty(PropMainTex))
+                {
+                    targetMat.SetTexture(PropMainTex, bulletTexture);
+                }
+                targetMat.mainTextureScale = Vector2.one;
             }
 
             if (!isDualBeam)
             {
                 if (lineRenderer != null)
                 {
+                    lineRenderer.widthMultiplier = 1f;
                     lineRenderer.startWidth = currentWidth;
                     lineRenderer.endWidth = currentWidth;
+                    lineRenderer.sharedMaterial = targetMat;
                     lineRenderer.SetPosition(0, startPos);
                     lineRenderer.SetPosition(1, endPos);
+                }
+
+                if (_secondLineRenderer != null)
+                {
+                    _secondLineRenderer.enabled = false;
                 }
             }
             else
             {
-                EnsureSecondLineRenderer();
+                if (_secondLineRenderer == null)
+                {
+                    EnsureSecondLineRenderer();
+                }
                 SynchronizeSecondLineRenderer();
 
                 Vector3 offset = Vector3.right * (dualBeamSpacing * 0.5f);
 
                 if (lineRenderer != null)
                 {
+                    lineRenderer.widthMultiplier = 1f;
                     lineRenderer.startWidth = currentWidth;
                     lineRenderer.endWidth = currentWidth;
+                    lineRenderer.sharedMaterial = targetMat;
                     lineRenderer.SetPosition(0, startPos - offset);
                     lineRenderer.SetPosition(1, endPos - offset);
                 }
 
                 if (_secondLineRenderer != null)
                 {
-                    _secondLineRenderer.startWidth = lineRenderer.startWidth;
-                    _secondLineRenderer.endWidth = lineRenderer.endWidth;
-                    _secondLineRenderer.widthMultiplier = lineRenderer.widthMultiplier;
-                    _secondLineRenderer.widthCurve = lineRenderer.widthCurve;
+                    _secondLineRenderer.enabled = _isVisible;
+                    _secondLineRenderer.widthMultiplier = 1f;
+                    _secondLineRenderer.startWidth = currentWidth;
+                    _secondLineRenderer.endWidth = currentWidth;
                     _secondLineRenderer.textureMode = lineRenderer.textureMode;
                     _secondLineRenderer.textureScale = lineRenderer.textureScale;
-                    _secondLineRenderer.sharedMaterial = _materialInstance != null ? _materialInstance : lineRenderer.sharedMaterial;
+                    _secondLineRenderer.sharedMaterial = targetMat;
                     _secondLineRenderer.SetPosition(0, startPos + offset);
                     _secondLineRenderer.SetPosition(1, endPos + offset);
                 }

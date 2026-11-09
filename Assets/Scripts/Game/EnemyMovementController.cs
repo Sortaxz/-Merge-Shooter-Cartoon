@@ -45,8 +45,11 @@ namespace Game
 
         #region Runtime State
         private bool _isMoving = true;
+        private bool _isStunned = false;
         private float _currentSpeedBonus = 1f;
         private Coroutine _slowCoroutine;
+        private Coroutine _stunCoroutine;
+        private Coroutine _knockbackCoroutine;
         private RectTransform _rectTransform;
         private Transform _targetTransform;
         private Transform _roadTransform;
@@ -57,6 +60,7 @@ namespace Game
         #region Properties
         public Enemy Enemy => enemy;
         public bool IsMoving => _isMoving;
+        public bool IsStunned => _isStunned;
         public bool IsSlowed => _currentSpeedBonus < 1f;
         public Transform RoadTransform => _roadTransform;
         public int LaneIndex => _laneIndex;
@@ -85,7 +89,7 @@ namespace Game
 
         private void Update()
         {
-            if (!_isMoving)
+            if (!_isMoving || _isStunned)
                 return;
 
             if (enemy != null && enemy.HealthController != null && enemy.HealthController.IsDead)
@@ -209,6 +213,89 @@ namespace Game
                 _isMoving = false;
                 OnMovementStopped?.Invoke();
             }
+        }
+
+        /// <summary>
+        /// Düşmana mermi çarpması sonucu geri itme (Knockback) uygular.
+        /// Koridor boyunca yukarıya (spawn noktasına doğru) güvenle öteler.
+        /// </summary>
+        /// <param name="distance">İtilecek mesafe (piksel cinsinden, örn: 40-100).</param>
+        /// <param name="duration">İtme animasyonu süresi (saniye).</param>
+        public void ApplyKnockback(float distance, float duration = 0.12f)
+        {
+            if (distance <= 0f) return;
+
+            if (_knockbackCoroutine != null)
+            {
+                StopCoroutine(_knockbackCoroutine);
+            }
+
+            if (gameObject.activeInHierarchy)
+            {
+                _knockbackCoroutine = StartCoroutine(KnockbackCoroutine(distance, duration));
+            }
+        }
+
+        private IEnumerator KnockbackCoroutine(float distance, float duration)
+        {
+            if (_rectTransform == null)
+            {
+                _rectTransform = GetComponent<RectTransform>();
+            }
+
+            if (_roadRect == null && transform.parent != null)
+            {
+                _roadRect = transform.parent.GetComponent<RectTransform>();
+            }
+
+            float topY = _roadRect != null ? _roadRect.rect.yMax : 800f;
+            Vector2 startPos = _rectTransform.anchoredPosition;
+            float targetY = Mathf.Min(topY, startPos.y + distance);
+            Vector2 targetPos = new Vector2(startPos.x, targetY);
+
+            float elapsed = 0f;
+            duration = Mathf.Max(0.04f, duration);
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                // Ease-Out eğrisi ile akıcı geri tepme
+                float easeOut = 1f - Mathf.Pow(1f - t, 3);
+                _rectTransform.anchoredPosition = Vector2.Lerp(startPos, targetPos, easeOut);
+                yield return null;
+            }
+
+            _rectTransform.anchoredPosition = targetPos;
+            _knockbackCoroutine = null;
+        }
+
+        /// <summary>
+        /// Düşmana mermi çarpması sonucu sersemletme (Stun) uygular.
+        /// Süre boyunca düşman hem yürümeyi hem de saldırmayı tamamen durdurur.
+        /// </summary>
+        /// <param name="duration">Sersemletme süresi (saniye).</param>
+        public void ApplyStun(float duration)
+        {
+            if (duration <= 0f) return;
+
+            if (_stunCoroutine != null)
+            {
+                StopCoroutine(_stunCoroutine);
+            }
+
+            if (gameObject.activeInHierarchy)
+            {
+                _stunCoroutine = StartCoroutine(StunCoroutine(duration));
+            }
+        }
+
+        private IEnumerator StunCoroutine(float duration)
+        {
+            _isStunned = true;
+            yield return new WaitForSeconds(duration);
+            _isStunned = false;
+            _stunCoroutine = null;
         }
 
         /// <summary>

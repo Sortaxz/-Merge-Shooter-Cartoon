@@ -50,7 +50,9 @@ namespace Game
         private int _currentAmmo;
         private float _lastAttackTime;
         private bool _isReloading = false;
+        private bool _isStunned = false;
         private Coroutine _reloadCoroutine;
+        private Coroutine _stunCoroutine;
         private int _laneIndex = -1;
         #endregion
 
@@ -59,6 +61,7 @@ namespace Game
         public Tower CurrentTargetTower => _currentTargetTower;
         public int CurrentAmmo => _currentAmmo;
         public bool IsReloading => _isReloading;
+        public bool IsStunned => _isStunned;
         public int LaneIndex => _laneIndex;
         public float Damage => enemy != null && enemy.Data != null ? enemy.Data.Damage : 5f;
         public float AttackRange => enemy != null && enemy.Data != null ? Mathf.Max(50f, enemy.Data.AttackRange * 50f) : 100f;
@@ -80,6 +83,9 @@ namespace Game
             if (enemy != null && enemy.HealthController != null && enemy.HealthController.IsDead)
                 return;
 
+            if (_isStunned)
+                return;
+
             // Düşman EnemyRoads sonuna vardığında veya hedef menziline girdiğinde savunma hattına saldırır
             bool isAtEndOfRoad = enemy != null && enemy.MovementController != null && !enemy.MovementController.IsMoving;
 
@@ -95,6 +101,33 @@ namespace Game
                     TryAttack();
                 }
             }
+        }
+
+        /// <summary>
+        /// Düşmanı belirtilen süre boyunca sersemletir.
+        /// Sersemleme süresince düşman saldırı yapamaz.
+        /// </summary>
+        public void ApplyStun(float duration)
+        {
+            if (duration <= 0f) return;
+
+            if (_stunCoroutine != null)
+            {
+                StopCoroutine(_stunCoroutine);
+            }
+
+            if (gameObject.activeInHierarchy)
+            {
+                _stunCoroutine = StartCoroutine(StunCoroutine(duration));
+            }
+        }
+
+        private IEnumerator StunCoroutine(float duration)
+        {
+            _isStunned = true;
+            yield return new WaitForSeconds(duration);
+            _isStunned = false;
+            _stunCoroutine = null;
         }
 
         public void Initialize(Enemy parentEnemy)

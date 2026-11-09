@@ -53,7 +53,7 @@ namespace Game
         {
             EnsureControllers();
 
-            if (data == null)
+            if (data == null || data.MaxHealth <= 0f)
             {
                 int tier = 1;
                 System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(gameObject.name, @"Monster(\d+)");
@@ -63,19 +63,20 @@ namespace Game
                 }
 
                 EnemyDataSO so = Resources.Load<EnemyDataSO>($"ScriptableObjects/Enemies/EnemyData_{tier:D2}");
-                if (so != null)
+                if (so != null && so.Data != null && so.Data.MaxHealth > 0f)
                 {
                     data = so.GetClonedData();
                 }
                 else
                 {
+                    float defaultHp = GetTierDefaultHealth(tier);
                     data = new EnemyData
                     {
                         EntityName = $"Monster {tier}",
-                        MaxHealth = 100f,
-                        CurrentHealth = 100f,
-                        Damage = 5f,
-                        MoveSpeed = 2f,
+                        MaxHealth = defaultHp,
+                        CurrentHealth = defaultHp,
+                        Damage = 5f * tier,
+                        MoveSpeed = 1.8f,
                         AttackRange = 2f,
                         FireRate = 1f
                     };
@@ -98,7 +99,43 @@ namespace Game
         /// </summary>
         public void Initialize(EnemyData enemyData, int lane, Transform road)
         {
-            data = enemyData;
+            if (enemyData != null && enemyData.MaxHealth > 0f)
+            {
+                data = enemyData;
+            }
+
+            if (data == null || data.MaxHealth <= 0f)
+            {
+                int tier = 1;
+                System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(gameObject.name, @"Monster(\d+)");
+                if (match.Success)
+                {
+                    int.TryParse(match.Groups[1].Value, out tier);
+                }
+
+                EnemyDataSO so = Resources.Load<EnemyDataSO>($"ScriptableObjects/Enemies/EnemyData_{tier:D2}");
+                data = (so != null && so.Data != null && so.Data.MaxHealth > 0f) ? so.GetClonedData() : null;
+                if (data == null || data.MaxHealth <= 0f)
+                {
+                    float fallback = GetTierDefaultHealth(tier);
+                    data = new EnemyData
+                    {
+                        EntityName = $"Monster {tier}",
+                        MaxHealth = fallback,
+                        CurrentHealth = fallback,
+                        Damage = 5f * tier,
+                        MoveSpeed = 1.8f,
+                        AttackRange = 2f,
+                        FireRate = 1f
+                    };
+                }
+            }
+
+            if (data != null && data.CurrentHealth <= 0f && data.MaxHealth > 0f)
+            {
+                data.CurrentHealth = data.MaxHealth;
+            }
+
             laneIndex = lane;
             roadTransform = road != null ? road : (transform.parent != null ? transform.parent : roadTransform);
             EnsureControllers();
@@ -129,6 +166,24 @@ namespace Game
         /// <summary>
         /// Gerekli controller bileşenlerinin nesne üzerinde var olduğunu doğrular, eksikse otomatik bağlar.
         /// </summary>
+        private float GetTierDefaultHealth(int tier)
+        {
+            switch (tier)
+            {
+                case 1:  return 60f;
+                case 2:  return 95f;
+                case 3:  return 150f;
+                case 4:  return 230f;
+                case 5:  return 360f;
+                case 6:  return 310f;
+                case 7:  return 600f;
+                case 8:  return 900f;
+                case 9:  return 1450f;
+                case 10: return 2400f;
+                default: return 60f + (tier - 1) * 75f;
+            }
+        }
+
         public void EnsureControllers()
         {
             if (healthController == null)

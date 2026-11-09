@@ -16,7 +16,8 @@ GameObject:
   - component: {fileID: 2188756043788316435}
   - component: {fileID: 4995863912712791818}
   - component: {fileID: 2675234971048159976}
-  - component: {fileID: 4732807760701609826}
+  - component: {fileID: 4732807760701609826}  - component: {fileID: 6772107698529902767}
+
   m_Layer: 0
   m_Name: Tower10_Prefab
   m_TagString: Untagged
@@ -405,3 +406,23 @@ MonoBehaviour:
   pulseScale: 1.35
   pulseDuration: 0.05
   sortingOrder: 50
+--- !u!114 &6772107698529902767
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7003846711221933163}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.LayoutElement
+  m_IgnoreLayout: 1
+  m_MinWidth: -1
+  m_MinHeight: -1
+  m_PreferredWidth: -1
+  m_PreferredHeight: -1
+  m_FlexibleWidth: -1
+  m_FlexibleHeight: -1
+  m_LayoutPriority: 1

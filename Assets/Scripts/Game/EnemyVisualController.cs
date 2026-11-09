@@ -25,6 +25,7 @@ namespace Game
         [SerializeField] private Vector2 healthBarSize = new Vector2(80f, 12f);
         [SerializeField] private Image hpBarBackground;
         [SerializeField] private Image hpBarForeground;
+        [SerializeField] private TMPro.TextMeshProUGUI hpText;
 
         [Header("Hasar Flaş Efekti (Damage Flash)")]
         [SerializeField] private Color damageFlashColor = new Color(1f, 0.3f, 0.3f, 1f);
@@ -146,51 +147,86 @@ namespace Game
 
         private void SetupHealthBar()
         {
-            if (!autoCreateHealthBar || hpBarForeground != null)
+            if (!autoCreateHealthBar && hpBarForeground != null)
                 return;
 
             Transform existingBar = transform.Find("HealthBar");
             if (existingBar != null)
             {
                 _healthBarRoot = existingBar.gameObject;
-                hpBarBackground = existingBar.Find("BG")?.GetComponent<Image>();
-                hpBarForeground = existingBar.Find("FG")?.GetComponent<Image>();
-                return;
+                if (hpBarBackground == null) hpBarBackground = existingBar.Find("BG")?.GetComponent<Image>();
+                if (hpBarForeground == null) hpBarForeground = existingBar.Find("FG")?.GetComponent<Image>();
+                if (hpText == null) hpText = existingBar.GetComponentInChildren<TMPro.TextMeshProUGUI>();
             }
 
             Sprite bgSprite = Resources.Load<Sprite>("Picture/User interfaces/enemy hp bar/enemy hp bar bg");
             Sprite fgSprite = Resources.Load<Sprite>("Picture/User interfaces/enemy hp bar/enemy hp bar fg");
 
-            // Kök Can Barı GameObject'i
-            _healthBarRoot = new GameObject("HealthBar", typeof(RectTransform));
-            _healthBarRoot.transform.SetParent(transform, false);
-            RectTransform rootRect = _healthBarRoot.GetComponent<RectTransform>();
-            rootRect.anchoredPosition = healthBarOffset;
-            rootRect.sizeDelta = healthBarSize;
+            if (_healthBarRoot == null)
+            {
+                // Kök Can Barı GameObject'i
+                _healthBarRoot = new GameObject("HealthBar", typeof(RectTransform));
+                _healthBarRoot.transform.SetParent(transform, false);
+                RectTransform rootRect = _healthBarRoot.GetComponent<RectTransform>();
+                rootRect.anchoredPosition = healthBarOffset;
+                rootRect.sizeDelta = healthBarSize;
 
-            // Arkaplan
-            GameObject bgObj = new GameObject("BG", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            bgObj.transform.SetParent(_healthBarRoot.transform, false);
-            RectTransform bgRect = bgObj.GetComponent<RectTransform>();
-            bgRect.anchorMin = Vector2.zero;
-            bgRect.anchorMax = Vector2.one;
-            bgRect.sizeDelta = Vector2.zero;
-            hpBarBackground = bgObj.GetComponent<Image>();
-            if (bgSprite != null) hpBarBackground.sprite = bgSprite;
+                // Arkaplan
+                GameObject bgObj = new GameObject("BG", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                bgObj.transform.SetParent(_healthBarRoot.transform, false);
+                RectTransform bgRect = bgObj.GetComponent<RectTransform>();
+                bgRect.anchorMin = Vector2.zero;
+                bgRect.anchorMax = Vector2.one;
+                bgRect.sizeDelta = Vector2.zero;
+                hpBarBackground = bgObj.GetComponent<Image>();
 
-            // Ön plan (Dolgu)
-            GameObject fgObj = new GameObject("FG", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            fgObj.transform.SetParent(_healthBarRoot.transform, false);
-            RectTransform fgRect = fgObj.GetComponent<RectTransform>();
-            fgRect.anchorMin = Vector2.zero;
-            fgRect.anchorMax = Vector2.one;
-            fgRect.sizeDelta = Vector2.zero;
-            hpBarForeground = fgObj.GetComponent<Image>();
-            if (fgSprite != null) hpBarForeground.sprite = fgSprite;
-            hpBarForeground.type = Image.Type.Filled;
-            hpBarForeground.fillMethod = Image.FillMethod.Horizontal;
-            hpBarForeground.fillOrigin = 0;
-            hpBarForeground.fillAmount = 1f;
+                // Ön plan (Dolgu)
+                GameObject fgObj = new GameObject("FG", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                fgObj.transform.SetParent(_healthBarRoot.transform, false);
+                RectTransform fgRect = fgObj.GetComponent<RectTransform>();
+                fgRect.anchorMin = Vector2.zero;
+                fgRect.anchorMax = Vector2.one;
+                fgRect.sizeDelta = Vector2.zero;
+                hpBarForeground = fgObj.GetComponent<Image>();
+            }
+
+            if (hpBarBackground != null && bgSprite != null)
+            {
+                hpBarBackground.sprite = bgSprite;
+            }
+
+            if (hpBarForeground != null)
+            {
+                if (fgSprite != null) hpBarForeground.sprite = fgSprite;
+                hpBarForeground.type = Image.Type.Filled;
+                hpBarForeground.fillMethod = Image.FillMethod.Horizontal;
+                hpBarForeground.fillOrigin = 0;
+            }
+
+            // Sayısal Can Göstergesi (Health Text)
+            if (hpText == null && _healthBarRoot != null)
+            {
+                Transform textTransform = _healthBarRoot.transform.Find("HPText");
+                if (textTransform != null)
+                {
+                    hpText = textTransform.GetComponent<TMPro.TextMeshProUGUI>();
+                }
+                else
+                {
+                    GameObject textObj = new GameObject("HPText", typeof(RectTransform), typeof(CanvasRenderer));
+                    textObj.transform.SetParent(_healthBarRoot.transform, false);
+                    RectTransform textRect = textObj.GetComponent<RectTransform>();
+                    textRect.anchorMin = Vector2.zero;
+                    textRect.anchorMax = Vector2.one;
+                    textRect.sizeDelta = Vector2.zero;
+                    hpText = textObj.AddComponent<TMPro.TextMeshProUGUI>();
+                    hpText.alignment = TMPro.TextAlignmentOptions.Center;
+                    hpText.fontSize = 11f;
+                    hpText.color = Color.white;
+                    hpText.fontStyle = TMPro.FontStyles.Bold;
+                    hpText.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                }
+            }
         }
 
         private void HandleHealthChanged(float current, float max)
@@ -200,10 +236,51 @@ namespace Game
 
         private void UpdateHealthBar(float current, float max)
         {
-            if (hpBarForeground != null && max > 0f)
+            if (max <= 0f) max = 100f;
+
+            if (hpBarForeground != null)
             {
                 hpBarForeground.fillAmount = Mathf.Clamp01(current / max);
             }
+
+            if (hpText != null)
+            {
+                hpText.text = $"{Mathf.CeilToInt(Mathf.Max(0f, current))}";
+            }
+        }
+
+        /// <summary>
+        /// Düşman sersemletildiğinde (Stun) sarı / elektrik yanıp sönme efekti oynatır.
+        /// </summary>
+        public void ApplyStunVisual(float duration)
+        {
+            if (duration <= 0f) return;
+
+            if (_flashCoroutine != null)
+            {
+                StopCoroutine(_flashCoroutine);
+            }
+
+            if (gameObject.activeInHierarchy && enemyImage != null)
+            {
+                _flashCoroutine = StartCoroutine(StunFlashCoroutine(duration));
+            }
+        }
+
+        private IEnumerator StunFlashCoroutine(float duration)
+        {
+            float elapsed = 0f;
+            Color stunColor = new Color(1f, 0.9f, 0.2f, 1f); // Elektrik / sersemletme sarısı
+
+            while (elapsed < duration)
+            {
+                elapsed += 0.1f;
+                enemyImage.color = (Mathf.FloorToInt(elapsed * 10f) % 2 == 0) ? stunColor : _originalColor;
+                yield return new WaitForSeconds(0.1f);
+            }
+
+            enemyImage.color = _originalColor;
+            _flashCoroutine = null;
         }
 
         private void HandleDamageTaken(float netDamage, float remainingHealth)

@@ -281,6 +281,10 @@ namespace Game
             transform.SetAsLastSibling();
             transform.localScale = Vector3.one;
 
+            // Slotun boyutunu veya layout'unu genişletmemesi için ignoreLayout aktif edilir
+            UnityEngine.UI.LayoutElement le = GetComponent<UnityEngine.UI.LayoutElement>() ?? gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+            le.ignoreLayout = true;
+
             // Z derinliğini UI düzlemine sıfırla
             Vector3 curLocal = transform.localPosition;
             transform.localPosition = new Vector3(curLocal.x, curLocal.y, 0f);

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using Game.Data;
 
 namespace Game
@@ -379,19 +380,8 @@ namespace Game
                 }
             }
 
-            // Mermi objesi fırlatma veya doğrudan hasar verme
-            if (data != null && data.ProjectilePrefab != null)
-            {
-                SpawnProjectile(data.ProjectilePrefab, data.ProjectileSpeed, _currentTarget, damage, isHit);
-            }
-            else
-            {
-                // Instant Hitscan hasar
-                if (isHit && _currentTarget != null)
-                {
-                    ApplyDamageToEnemy(_currentTarget, damage);
-                }
-            }
+            // Mermi objesi fırlatma
+            SpawnProjectile(data, _currentTarget, damage, isHit);
 
             if (!isHit)
             {
@@ -408,37 +398,176 @@ namespace Game
             }
         }
 
-        private void SpawnProjectile(GameObject prefab, float speed, Enemy target, float damage, bool isHit)
+        private void SpawnProjectile(TowerData data, Enemy target, float damage, bool isHit)
         {
-            Vector3 spawnPos = firePoint != null ? firePoint.position : transform.position;
-            Quaternion spawnRot = Quaternion.identity;
-
-            if (target != null)
+            int laneIndex = GetTowerLaneIndex();
+            Transform road = null;
+            if (GameManager.Instance != null && laneIndex >= 0 && laneIndex < GameManager.Instance.EnemyRoads.Count)
             {
-                Vector3 dir = (target.transform.position - spawnPos).normalized;
-                if (dir != Vector3.zero)
-                {
-                    spawnRot = Quaternion.LookRotation(dir);
-                }
+                road = GameManager.Instance.EnemyRoads[laneIndex];
             }
 
-            GameObject projectileObj = Instantiate(prefab, spawnPos, spawnRot);
-            if (projectileObj != null)
+            Transform parent = road != null ? road : (target != null && target.RoadTransform != null ? target.RoadTransform : transform.parent);
+            if (parent == null)
             {
-                // Mermi üzerinde hareket bileşeni varsa ayarlanabilir, yoksa temel fizik atanır
-                Rigidbody rb = projectileObj.GetComponent<Rigidbody>();
-                if (rb != null)
-                {
-                    Vector3 velocity = (target != null ? (target.transform.position - spawnPos).normalized : transform.forward) * speed;
-                    rb.linearVelocity = velocity;
-                }
+                Canvas canvas = FindAnyObjectByType<Canvas>();
+                if (canvas != null) parent = canvas.transform;
+            }
 
-                Rigidbody2D rb2D = projectileObj.GetComponent<Rigidbody2D>();
-                if (rb2D != null && target != null)
-                {
-                    Vector2 dir2D = (target.transform.position - spawnPos).normalized;
-                    rb2D.linearVelocity = dir2D * speed;
-                }
+            GameObject prefab = data != null ? data.ProjectilePrefab : null;
+            if (prefab == null)
+            {
+                prefab = Resources.Load<GameObject>("Prefabs/Bullets/Bullet_Prefab");
+            }
+
+            int tier = data != null ? data.Tier : 1;
+            float projSpeed = data != null && data.ProjectileSpeed > 100f ? data.ProjectileSpeed : GetTierDefaultProjectileSpeed(tier);
+            float knockback = data != null && data.KnockbackDistance > 0f ? data.KnockbackDistance : GetTierDefaultKnockback(tier);
+            float stun = data != null ? data.StunDuration : GetTierDefaultStun(tier);
+            float slow = data != null ? data.SlowFactor : 1f;
+            float slowDur = data != null ? data.SlowDuration : 0f;
+            float area = data != null ? data.AreaRadius : 0f;
+            int pierce = data != null ? data.PierceCount : 0;
+            Sprite sprite = data != null && data.BulletSprite != null ? data.BulletSprite : GetTierDefaultBulletSprite(tier);
+            Color color = data != null && data.BulletColor.a > 0.1f && data.BulletColor != Color.white 
+                ? data.BulletColor 
+                : GetTierBulletColor(tier);
+
+            // Çift namlu kontrolü (Tier 3, 4 vb. çift ışınlı kulelerde çift mermi fırlat)
+            bool isDual = beamEffect != null && beamEffect.IsDualBeam;
+            float dualSpacing = 28f;
+
+            if (!isDual)
+            {
+                CreateSingleBullet(prefab, parent, Vector2.zero, target, damage, projSpeed, laneIndex, road,
+                                   knockback, stun, slow, slowDur, area, pierce, sprite, color);
+            }
+            else
+            {
+                float halfD = dualSpacing * 0.5f;
+                CreateSingleBullet(prefab, parent, new Vector2(-halfD, 0f), target, damage * 0.55f, projSpeed, laneIndex, road,
+                                   knockback, stun, slow, slowDur, area, pierce, sprite, color);
+                CreateSingleBullet(prefab, parent, new Vector2(halfD, 0f), target, damage * 0.55f, projSpeed, laneIndex, road,
+                                   knockback, stun, slow, slowDur, area, pierce, sprite, color);
+            }
+        }
+
+        private void CreateSingleBullet(
+            GameObject prefab,
+            Transform parent,
+            Vector2 offset,
+            Enemy target,
+            float damage,
+            float speed,
+            int lane,
+            Transform road,
+            float knockback,
+            float stun,
+            float slow,
+            float slowDur,
+            float area,
+            int pierce,
+            Sprite sprite,
+            Color color)
+        {
+            GameObject bulletObj;
+            if (prefab != null)
+            {
+                bulletObj = Instantiate(prefab, parent);
+            }
+            else
+            {
+                bulletObj = new GameObject("Bullet", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Projectile));
+                bulletObj.transform.SetParent(parent, false);
+            }
+
+            bulletObj.transform.SetAsLastSibling();
+            bulletObj.transform.localScale = Vector3.one;
+            bulletObj.transform.localRotation = Quaternion.identity;
+
+            RectTransform rt = bulletObj.GetComponent<RectTransform>();
+            if (rt != null)
+            {
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(34f, 52f);
+
+                // Yolun alt sınırından namlu hizasında başlat
+                RectTransform roadRect = road != null ? road.GetComponent<RectTransform>() : null;
+                float startY = roadRect != null ? roadRect.rect.yMin + 30f : -350f;
+                rt.anchoredPosition = new Vector2(offset.x, startY + offset.y);
+            }
+
+            Projectile projectile = bulletObj.GetComponent<Projectile>();
+            if (projectile == null)
+            {
+                projectile = bulletObj.AddComponent<Projectile>();
+            }
+
+            projectile.Initialize(target, damage, speed, lane, road, knockback, stun, slow, slowDur, area, pierce, sprite, color);
+        }
+
+        private float GetTierDefaultProjectileSpeed(int tier)
+        {
+            return 1400f + (tier - 1) * 80f;
+        }
+
+        private float GetTierDefaultKnockback(int tier)
+        {
+            switch (tier)
+            {
+                case 1:  return 40f;
+                case 2:  return 55f;
+                case 3:  return 65f;
+                case 4:  return 80f;
+                case 5:  return 95f;
+                case 6:  return 110f;
+                case 7:  return 125f;
+                case 8:  return 140f;
+                case 9:  return 165f;
+                case 10: return 200f;
+                default: return 50f;
+            }
+        }
+
+        private float GetTierDefaultStun(int tier)
+        {
+            switch (tier)
+            {
+                case 3:  return 0.35f;
+                case 4:  return 0.50f;
+                case 7:  return 0.65f;
+                case 8:  return 1.00f;
+                case 9:  return 1.25f;
+                case 10: return 1.60f;
+                default: return 0f;
+            }
+        }
+
+        private Sprite GetTierDefaultBulletSprite(int tier)
+        {
+            string spriteName = tier >= 6 ? "Picture/Bullets/4" : (tier >= 4 ? "Picture/Bullets/3" : (tier >= 2 ? "Picture/Bullets/1" : "Picture/Bullets/2"));
+            Sprite s = Resources.Load<Sprite>(spriteName);
+            if (s == null) s = Resources.Load<Sprite>("Picture/Bullets/2");
+            return s;
+        }
+
+        private Color GetTierBulletColor(int tier)
+        {
+            switch (tier)
+            {
+                case 1:  return new Color(0.20f, 1.00f, 0.35f, 1f); // Neon Lime
+                case 2:  return new Color(0.10f, 1.00f, 0.60f, 1f); // Emerald
+                case 3:  return new Color(0.00f, 0.95f, 1.00f, 1f); // Cyan
+                case 4:  return new Color(0.15f, 0.75f, 1.00f, 1f); // Electric Blue
+                case 5:  return new Color(1.00f, 0.85f, 0.15f, 1f); // Gold
+                case 6:  return new Color(1.00f, 0.50f, 0.10f, 1f); // Fire Orange
+                case 7:  return new Color(1.00f, 0.20f, 0.35f, 1f); // Crimson
+                case 8:  return new Color(0.90f, 0.25f, 1.00f, 1f); // Magenta
+                case 9:  return new Color(0.65f, 0.40f, 1.00f, 1f); // Plasma Purple
+                case 10: return new Color(0.85f, 0.98f, 1.00f, 1f); // Hyper Arctic
+                default: return Color.green;
             }
         }
 

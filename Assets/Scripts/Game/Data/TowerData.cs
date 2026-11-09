@@ -46,8 +46,33 @@ namespace Game.Data
         [Tooltip("Ateş edildiğinde kule namlusundan çıkacak mermi veya roket objesi.")]
         [SerializeField] private GameObject projectilePrefab;
 
-        [Tooltip("Ateşlenen merminin hedef yönünde havada ilerleme sürati.")]
-        [SerializeField] private float projectileSpeed = 10f;
+        [Tooltip("Ateşlenen merminin hedef yönünde havada ilerleme sürati (UI birimi/sn, örn: 1400-2000).")]
+        [SerializeField] private float projectileSpeed = 1500f;
+
+        [Tooltip("Merminin düşmana çarptığında geri iteceği piksel mesafesi (Knockback).")]
+        [SerializeField] private float knockbackDistance = 50f;
+
+        [Tooltip("Merminin düşmana uygulayacağı sersemletme (Stun) süresi (Saniye).")]
+        [SerializeField] private float stunDuration = 0f;
+
+        [Tooltip("Merminin düşmana uygulayacağı yavaşlatma katsayısı (0.5 = %50 yavaşlama). 1 ise yavaşlatmaz.")]
+        [Range(0.05f, 1f)]
+        [SerializeField] private float slowFactor = 1f;
+
+        [Tooltip("Yavaşlatma etkisinin süresi (Saniye).")]
+        [SerializeField] private float slowDuration = 0f;
+
+        [Tooltip("Çarpma noktasında çevredeki düşmanlara alan hasarı uygulama yarıçapı (0 ise tekil hedef).")]
+        [SerializeField] private float areaRadius = 0f;
+
+        [Tooltip("Merminin delip geçebileceği düşman sayısı (0 ise ilk temasta patlar).")]
+        [SerializeField] private int pierceCount = 0;
+
+        [Tooltip("Merminin özel görseli.")]
+        [SerializeField] private Sprite bulletSprite;
+
+        [Tooltip("Merminin renklendirmesi.")]
+        [SerializeField] private Color bulletColor = Color.white;
 
         [Header("Geliştirme & Seviye Atlama (Upgrade Configuration)")]
         [Tooltip("Kulenin seviye atlama sınırlarını, hangi seviyelerin upgrade alacağını ve seviye başı bonus statları tutan veri şablonu.")]
@@ -136,6 +161,54 @@ namespace Game.Data
         {
             get => projectileSpeed;
             set => projectileSpeed = value;
+        }
+
+        public float KnockbackDistance
+        {
+            get => knockbackDistance;
+            set => knockbackDistance = value;
+        }
+
+        public float StunDuration
+        {
+            get => stunDuration;
+            set => stunDuration = value;
+        }
+
+        public float SlowFactor
+        {
+            get => slowFactor;
+            set => slowFactor = value;
+        }
+
+        public float SlowDuration
+        {
+            get => slowDuration;
+            set => slowDuration = value;
+        }
+
+        public float AreaRadius
+        {
+            get => areaRadius;
+            set => areaRadius = value;
+        }
+
+        public int PierceCount
+        {
+            get => pierceCount;
+            set => pierceCount = value;
+        }
+
+        public Sprite BulletSprite
+        {
+            get => bulletSprite;
+            set => bulletSprite = value;
+        }
+
+        public Color BulletColor
+        {
+            get => bulletColor;
+            set => bulletColor = value;
         }
 
         public TowerUpgradeData UpgradeData

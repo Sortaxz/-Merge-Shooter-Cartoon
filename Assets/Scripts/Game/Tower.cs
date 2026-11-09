@@ -123,6 +123,10 @@ namespace Game
 
             if (upgradeController == null)
                 upgradeController = GetComponent<TowerUpgradeController>() ?? gameObject.AddComponent<TowerUpgradeController>();
+
+            // Slota yerleştirildiğinde slotun genişliğini veya layout'unu bozmamasını garantiye al
+            UnityEngine.UI.LayoutElement le = GetComponent<UnityEngine.UI.LayoutElement>() ?? gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+            le.ignoreLayout = true;
         }
 
         private void RegisterEvents()

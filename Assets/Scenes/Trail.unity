@@ -8271,10 +8271,22 @@ MonoBehaviour:
   - {fileID: 996039776}
   - {fileID: 498820594}
   mergeGridTransform: {fileID: 234065132}
-  enemyRoadsParent: {fileID: 0}
-  enemyRoads: []
-  activeTowersBgTransform: {fileID: 0}
-  activeSlots: []
+  enemyRoadsParent: {fileID: 1205249223}
+  enemyRoads:
+  - {fileID: 994473957}
+  - {fileID: 1642976282}
+  - {fileID: 1754860375}
+  - {fileID: 2061621743}
+  - {fileID: 1245015413}
+  - {fileID: 120937683}
+  activeTowersBgTransform: {fileID: 1040511235}
+  activeSlots:
+  - {fileID: 904192293}
+  - {fileID: 1120568265}
+  - {fileID: 1793091017}
+  - {fileID: 155211128}
+  - {fileID: 266853098}
+  - {fileID: 260311545}
 --- !u!4 &1706883742
 Transform:
   m_ObjectHideFlags: 0

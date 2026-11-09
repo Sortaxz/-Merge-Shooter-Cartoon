@@ -26,5 +26,13 @@ MonoBehaviour:
     missChance: 6.0
     magazineCapacity: 18
     reloadDuration: 1.6
-    projectilePrefab: {fileID: 0}
-    projectileSpeed: 18.0
+    projectilePrefab: {fileID: 1000000000000000, guid: 8f029314eb2546208a38b1d989cb2184, type: 3}
+    projectileSpeed: 1600
+    knockbackDistance: 95
+    stunDuration: 0.65
+    slowFactor: 0.6
+    slowDuration: 1.5
+    areaRadius: 0
+    pierceCount: 0
+    bulletSprite: {fileID: 0}
+    bulletColor: {r: 1, g: 1, b: 1, a: 1}

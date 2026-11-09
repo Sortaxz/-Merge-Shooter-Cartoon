@@ -17,6 +17,7 @@ GameObject:
   - component: {fileID: 5327836748960886721}
   - component: {fileID: 3626389998157763030}
   - component: {fileID: 4264364800358290085}
+  - component: {fileID: 7062930241686404628}
   m_Layer: 0
   m_Name: Tower9_Prefab
   m_TagString: Untagged
@@ -156,6 +157,14 @@ MonoBehaviour:
     reloadDuration: 1.5
     projectilePrefab: {fileID: 0}
     projectileSpeed: 10
+    knockbackDistance: 50
+    stunDuration: 0
+    slowFactor: 1
+    slowDuration: 0
+    areaRadius: 0
+    pierceCount: 0
+    bulletSprite: {fileID: 0}
+    bulletColor: {r: 1, g: 1, b: 1, a: 1}
     upgradeData: {fileID: 0}
   healthController: {fileID: 5343165165607962780}
   combatController: {fileID: 5327836748960886721}
@@ -225,6 +234,26 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.TowerUpgradeController
   tower: {fileID: 3646277726500830691}
   currentUpgradeLevel: 1
+--- !u!114 &7062930241686404628
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8081770302068211265}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.LayoutElement
+  m_IgnoreLayout: 1
+  m_MinWidth: -1
+  m_MinHeight: -1
+  m_PreferredWidth: -1
+  m_PreferredHeight: -1
+  m_FlexibleWidth: -1
+  m_FlexibleHeight: -1
+  m_LayoutPriority: 1
 --- !u!1 &8081770302068211366
 GameObject:
   m_ObjectHideFlags: 0
@@ -312,13 +341,13 @@ LineRenderer:
   - {x: 0, y: 1100, z: -0.1}
   m_Parameters:
     serializedVersion: 3
-    widthMultiplier: 0.22
+    widthMultiplier: 1
     widthCurve:
       serializedVersion: 2
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 163.63637
+        value: 36
         inSlope: 0
         outSlope: 0
         tangentMode: 0
@@ -327,7 +356,7 @@ LineRenderer:
         outWeight: 0.33333334
       - serializedVersion: 3
         time: 1
-        value: 163.63637
+        value: 36
         inSlope: 0
         outSlope: 0
         tangentMode: 0

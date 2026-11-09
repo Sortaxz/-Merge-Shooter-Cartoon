@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using Game.Data;
 using Interfaces.Factories;
 
@@ -143,6 +144,8 @@ namespace Game
 
         private void Start()
         {
+            StartCoroutine(LockLanesLayoutCoroutine());
+
             if (loadLevelOnStart || gameplayData == null)
             {
                 if (!string.IsNullOrEmpty(targetLevelName))
@@ -354,6 +357,115 @@ namespace Game
             }
         }
 
+        private IEnumerator LockLanesLayoutCoroutine()
+        {
+            yield return null; // 1 frame bekle, layout group hesaplamasını yapsın
+            LockLanesLayout();
+        }
+
+        /// <summary>
+        /// ActiveTowersBG ve EnemyRoads koridorlarının genişlik ve pozisyonlarını sabitler.
+        /// Slotlara kule yerleştirildiğinde veya kule/slot yok edildiğinde boyutların büyümesini ve kaymasını engeller.
+        /// </summary>
+        public void LockLanesLayout()
+        {
+            if (activeSlots == null || activeSlots.Count == 0 || enemyRoads == null || enemyRoads.Count == 0)
+            {
+                InitializeEnemyRoadsAndSlots();
+            }
+
+            Canvas.ForceUpdateCanvases();
+            if (activeTowersBgTransform is RectTransform bgRect)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(bgRect);
+            }
+            if (enemyRoadsParent is RectTransform roadsRect)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(roadsRect);
+            }
+
+            // 1. Her bir ActiveSlot'un hesaplanan boyut ve pozisyonunu sabitle (Anchor'ları bozmadan)
+            if (activeSlots != null)
+            {
+                for (int i = 0; i < activeSlots.Count; i++)
+                {
+                    Transform slot = activeSlots[i];
+                    if (slot is RectTransform slotRect)
+                    {
+                        Vector2 pos = slotRect.anchoredPosition;
+                        Vector2 size = slotRect.rect.size;
+                        if (size.x > 10f && size.y > 10f)
+                        {
+                            slotRect.sizeDelta = size;
+                        }
+                        slotRect.anchoredPosition = pos;
+                    }
+                }
+            }
+
+            // 2. Her bir EnemyRoad'un hesaplanan boyut ve pozisyonunu sabitle (Anchor'ları bozmadan)
+            if (enemyRoads != null)
+            {
+                for (int i = 0; i < enemyRoads.Count; i++)
+                {
+                    Transform road = enemyRoads[i];
+                    if (road is RectTransform roadRect)
+                    {
+                        Vector2 pos = roadRect.anchoredPosition;
+                        Vector2 size = roadRect.rect.size;
+                        if (size.x > 10f && size.y > 10f)
+                        {
+                            roadRect.sizeDelta = size;
+                        }
+                        roadRect.anchoredPosition = pos;
+                    }
+                }
+            }
+
+            // 3. LayoutGroup'ları devre dışı bırak (Böylece slot kapatıldığında veya kule eklendiğinde layout otomatik esneyip büyümez)
+            if (activeTowersBgTransform != null)
+            {
+                HorizontalLayoutGroup bgHlg = activeTowersBgTransform.GetComponent<HorizontalLayoutGroup>();
+                if (bgHlg != null) bgHlg.enabled = false;
+            }
+
+            if (enemyRoadsParent != null)
+            {
+                HorizontalLayoutGroup roadsHlg = enemyRoadsParent.GetComponent<HorizontalLayoutGroup>();
+                if (roadsHlg != null) roadsHlg.enabled = false;
+            }
+        }
+
+        /// <summary>
+        /// Seviye yeniden başlatıldığında imha edilmiş aktif slotları ve enemy yollarını sıfırlayarak açar.
+        /// </summary>
+        public void ResetActiveSlotsAndRoads()
+        {
+            _destroyedActiveSlotIndices.Clear();
+
+            if (activeSlots != null)
+            {
+                for (int i = 0; i < activeSlots.Count; i++)
+                {
+                    if (activeSlots[i] != null)
+                    {
+                        activeSlots[i].gameObject.SetActive(true);
+                    }
+                }
+            }
+
+            if (enemyRoads != null)
+            {
+                for (int i = 0; i < enemyRoads.Count; i++)
+                {
+                    if (enemyRoads[i] != null)
+                    {
+                        enemyRoads[i].gameObject.SetActive(true);
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// Verilen slotun ActiveTowersBG koridor indeksini döner (0-5). Aktif slot değilse -1 döner.
         /// </summary>
@@ -538,8 +650,30 @@ namespace Game
                 // Slot objesini tamamen kapat / devre dışı bırak
                 slot.gameObject.SetActive(false);
                 Debug.LogWarning($"[{nameof(GameManager)}] Koridor {laneIndex} aktif slotu ({slot.name}) düşman tarafından imha edildi! Oyuncu artık buraya kule yerleştiremez.");
-                OnActiveSlotDestroyed?.Invoke(laneIndex, slot);
             }
+
+            // Yok olan aktif slotun önündeki enemy yolunu da devre dışı bırak ve gizle
+            if (enemyRoads != null && laneIndex >= 0 && laneIndex < enemyRoads.Count)
+            {
+                Transform road = enemyRoads[laneIndex];
+                if (road != null)
+                {
+                    // Yol üzerindeki canlı düşmanları da temizle / durdur
+                    Enemy[] enemiesOnRoad = road.GetComponentsInChildren<Enemy>();
+                    for (int i = 0; i < enemiesOnRoad.Length; i++)
+                    {
+                        if (enemiesOnRoad[i] != null)
+                        {
+                            enemiesOnRoad[i].gameObject.SetActive(false);
+                        }
+                    }
+
+                    road.gameObject.SetActive(false);
+                    Debug.Log($"[{nameof(GameManager)}] Koridor {laneIndex} düşman yolu ({road.name}) imha edilerek devre dışı bırakıldı ve gizlendi.");
+                }
+            }
+
+            OnActiveSlotDestroyed?.Invoke(laneIndex, slot);
         }
 
         /// <summary>
@@ -709,11 +843,39 @@ namespace Game
             if (enemyRoads != null && enemyRoads.Count > 0)
             {
                 validLane = Mathf.Abs(laneIndex) % enemyRoads.Count;
+
+                // Eğer hedeflenen koridor imha edilmişse, aktif olan ilk koridoru seç
+                if (IsActiveSlotDestroyed(validLane))
+                {
+                    bool foundActive = false;
+                    for (int i = 0; i < enemyRoads.Count; i++)
+                    {
+                        int candidate = (validLane + i) % enemyRoads.Count;
+                        if (!IsActiveSlotDestroyed(candidate))
+                        {
+                            validLane = candidate;
+                            foundActive = true;
+                            break;
+                        }
+                    }
+
+                    if (!foundActive)
+                    {
+                        Debug.LogWarning($"[{nameof(GameManager)}] Tüm koridorlar ve aktif slotlar yok edildiği için düşman üretilemiyor.");
+                        return null;
+                    }
+                }
+
                 roadParent = enemyRoads[validLane];
             }
             else
             {
                 roadParent = GetEnemyParent();
+            }
+
+            if (roadParent == null || !roadParent.gameObject.activeInHierarchy)
+            {
+                return null;
             }
 
             EnemyDataSO dataSO = enemyDataSO != null ? enemyDataSO : (gameplayData != null ? gameplayData.DefaultEnemyDataSO : null);
