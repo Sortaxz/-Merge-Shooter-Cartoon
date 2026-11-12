@@ -16,7 +16,8 @@ GameObject:
   - component: {fileID: 2188756043788316435}
   - component: {fileID: 4995863912712791818}
   - component: {fileID: 2675234971048159976}
-  - component: {fileID: 4732807760701609826}  - component: {fileID: 6772107698529902767}
+  - component: {fileID: 4732807760701609826}
+  - component: {fileID: 6772107698529902767}
 
   m_Layer: 0
   m_Name: Tower10_Prefab

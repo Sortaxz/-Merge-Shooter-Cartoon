@@ -65,6 +65,10 @@ namespace Game
         [Tooltip("LineRenderer sorting order (UI elemanlarının önünde görünmesi için 50+)")]
         [SerializeField] private int sortingOrder = 50;
 
+        [Header("Görsel Çizgi Ayarları")]
+        [Tooltip("Kulelerin nişan alma çizgisinin (LineRenderer) ekranda görünüp görünmeyeceği.")]
+        [SerializeField] private bool showAimLine = true;
+
         #region Runtime State
         private LineRenderer _secondLineRenderer;
         private Material _materialInstance;
@@ -106,6 +110,15 @@ namespace Game
         }
         public bool IsVisible => _isVisible;
         public bool IsDualBeam => isDualBeam;
+        public bool ShowAimLine
+        {
+            get => showAimLine;
+            set
+            {
+                showAimLine = value;
+                SetBeamVisible(_isVisible);
+            }
+        }
         public float ScrollSpeed
         {
             get => scrollSpeed;
@@ -168,19 +181,6 @@ namespace Game
                         SynchronizeSecondLineRenderer();
                     }
                 }
-#if UNITY_EDITOR
-                else if (isDualBeam && !Application.isPlaying)
-                {
-                    UnityEditor.EditorApplication.delayCall += () =>
-                    {
-                        if (this != null && isDualBeam)
-                        {
-                            EnsureSecondLineRenderer();
-                            UpdateBeamPositions();
-                        }
-                    };
-                }
-#endif
 
                 UpdateBeamPositions();
             }
@@ -405,7 +405,7 @@ namespace Game
             lr.endWidth = initialWidth;
             lr.SetPosition(0, new Vector3(0f, 0f, -0.1f));
             lr.SetPosition(1, new Vector3(0f, beamLength, -0.1f));
-            lr.enabled = _isVisible;
+            lr.enabled = _isVisible && showAimLine;
         }
 
         /// <summary>
@@ -458,6 +458,9 @@ namespace Game
         /// </summary>
         private void EnsureSecondLineRenderer()
         {
+            if (!Application.isPlaying)
+                return;
+
             if (_secondLineRenderer == null)
             {
                 Transform child = transform.Find("SecondBeam");
@@ -669,6 +672,7 @@ namespace Game
                     lineRenderer.sharedMaterial = targetMat;
                     lineRenderer.SetPosition(0, startPos);
                     lineRenderer.SetPosition(1, endPos);
+                    lineRenderer.enabled = _isVisible && showAimLine;
                 }
 
                 if (_secondLineRenderer != null)
@@ -680,9 +684,24 @@ namespace Game
             {
                 if (_secondLineRenderer == null)
                 {
-                    EnsureSecondLineRenderer();
+                    if (Application.isPlaying)
+                    {
+                        EnsureSecondLineRenderer();
+                    }
+                    else
+                    {
+                        Transform child = transform.Find("SecondBeam");
+                        if (child != null)
+                        {
+                            _secondLineRenderer = child.GetComponent<LineRenderer>();
+                        }
+                    }
                 }
-                SynchronizeSecondLineRenderer();
+
+                if (_secondLineRenderer != null)
+                {
+                    SynchronizeSecondLineRenderer();
+                }
 
                 Vector3 offset = Vector3.right * (dualBeamSpacing * 0.5f);
 
@@ -694,11 +713,12 @@ namespace Game
                     lineRenderer.sharedMaterial = targetMat;
                     lineRenderer.SetPosition(0, startPos - offset);
                     lineRenderer.SetPosition(1, endPos - offset);
+                    lineRenderer.enabled = _isVisible && showAimLine;
                 }
 
                 if (_secondLineRenderer != null)
                 {
-                    _secondLineRenderer.enabled = _isVisible;
+                    _secondLineRenderer.enabled = _isVisible && showAimLine;
                     _secondLineRenderer.widthMultiplier = 1f;
                     _secondLineRenderer.startWidth = currentWidth;
                     _secondLineRenderer.endWidth = currentWidth;
@@ -717,15 +737,16 @@ namespace Game
         public void SetBeamVisible(bool visible)
         {
             _isVisible = visible;
+            bool canShow = visible && showAimLine;
 
             if (lineRenderer != null)
             {
-                lineRenderer.enabled = visible;
+                lineRenderer.enabled = canShow;
             }
 
             if (_secondLineRenderer != null)
             {
-                _secondLineRenderer.enabled = visible && isDualBeam;
+                _secondLineRenderer.enabled = canShow && isDualBeam;
             }
         }
 

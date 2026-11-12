@@ -33,12 +33,21 @@ namespace Game
         [Tooltip("Düşmanların tespit edileceği fiziksel katman (LayerMask).")]
         [SerializeField] private LayerMask enemyLayer = ~0;
 
+        [Header("Nişan Alma Çizgisi & Havuz Ayarları")]
+        [Tooltip("Kule ateş ettiğinde Line Renderer'ın anlık devre dışı kalma süresi (saniye)")]
+        [SerializeField] private float beamDisableDuration = 1.0f;
+        [Tooltip("Önceden oluşturulacak mermi havuzu kapasitesi")]
+        [SerializeField] private int initialPoolSize = 12;
+
         #region Runtime State
         private Enemy _currentTarget;
         private int _currentAmmo;
         private float _lastFireTime;
         private bool _isReloading;
         private Coroutine _reloadCoroutine;
+        private bool _isBeamDisabledOnFire = false;
+        private Coroutine _beamDisableCoroutine;
+        private readonly Queue<Projectile> _bulletPool = new Queue<Projectile>();
         #endregion
 
         #region Events
@@ -105,6 +114,21 @@ namespace Game
         private void Start()
         {
             InitializeAmmo();
+            PrewarmBulletPool();
+        }
+
+        private void PrewarmBulletPool()
+        {
+            int count = Mathf.Max(MagazineCapacity, initialPoolSize);
+            GameObject prefab = tower != null && tower.Data != null ? tower.Data.ProjectilePrefab : null;
+            for (int i = 0; i < count; i++)
+            {
+                Projectile p = GetPooledBullet(prefab, transform);
+                if (p != null)
+                {
+                    p.ReturnToPool();
+                }
+            }
         }
 
         private void Update()
@@ -136,7 +160,9 @@ namespace Game
             UpdateTarget();
 
             // Savaş modundayken mermi ışınını aktif tut ve hedefi güncelle
-            bool shouldShowBeam = (!requireTargetInRange || _currentTarget != null) && !_isReloading && _currentAmmo > 0;
+            // Kural 1: Hedef görünür olmasa bile Line Renderer düzgün çalışmalı;
+            // ateş anında geçici olarak devre dışı bırakılmalı, süre bitince tekrar açılmalıdır.
+            bool shouldShowBeam = !_isBeamDisabledOnFire && !_isReloading && _currentAmmo > 0;
             if (beamEffect != null)
             {
                 beamEffect.SetBeamVisible(shouldShowBeam);
@@ -383,6 +409,10 @@ namespace Game
             // Mermi objesi fırlatma
             SpawnProjectile(data, _currentTarget, damage, isHit);
 
+            // Kural 1: Kule ateş ettiğinde Line Renderer anlık olarak devre dışı (Disable) olmalı
+            // ve belirlenen süre sonra tekrar etkinleştirilmeli (Enable).
+            TriggerBeamDisableOnFire();
+
             if (!isHit)
             {
                 OnMissed?.Invoke(_currentTarget);
@@ -426,12 +456,13 @@ namespace Game
             float stun = data != null ? data.StunDuration : GetTierDefaultStun(tier);
             float slow = data != null ? data.SlowFactor : 1f;
             float slowDur = data != null ? data.SlowDuration : 0f;
-            float area = data != null ? data.AreaRadius : 0f;
-            int pierce = data != null ? data.PierceCount : 0;
+            float area = data != null && data.AreaRadius > 0f ? data.AreaRadius : GetTierDefaultAreaRadius(tier);
+            int pierce = data != null && data.PierceCount > 0 ? data.PierceCount : GetTierDefaultPierce(tier);
             Sprite sprite = data != null && data.BulletSprite != null ? data.BulletSprite : GetTierDefaultBulletSprite(tier);
             Color color = data != null && data.BulletColor.a > 0.1f && data.BulletColor != Color.white 
                 ? data.BulletColor 
                 : GetTierBulletColor(tier);
+            Vector2 bulletSize = GetTierBulletSize(tier);
 
             // Çift namlu kontrolü (Tier 3, 4 vb. çift ışınlı kulelerde çift mermi fırlat)
             bool isDual = beamEffect != null && beamEffect.IsDualBeam;
@@ -440,15 +471,90 @@ namespace Game
             if (!isDual)
             {
                 CreateSingleBullet(prefab, parent, Vector2.zero, target, damage, projSpeed, laneIndex, road,
-                                   knockback, stun, slow, slowDur, area, pierce, sprite, color);
+                                   knockback, stun, slow, slowDur, area, pierce, sprite, color, bulletSize);
             }
             else
             {
                 float halfD = dualSpacing * 0.5f;
                 CreateSingleBullet(prefab, parent, new Vector2(-halfD, 0f), target, damage * 0.55f, projSpeed, laneIndex, road,
-                                   knockback, stun, slow, slowDur, area, pierce, sprite, color);
+                                   knockback, stun, slow, slowDur, area, pierce, sprite, color, bulletSize * 0.9f);
                 CreateSingleBullet(prefab, parent, new Vector2(halfD, 0f), target, damage * 0.55f, projSpeed, laneIndex, road,
-                                   knockback, stun, slow, slowDur, area, pierce, sprite, color);
+                                   knockback, stun, slow, slowDur, area, pierce, sprite, color, bulletSize * 0.9f);
+            }
+
+            PlayMuzzleFlash(color, isDual, dualSpacing);
+            PlayRecoil();
+        }
+
+        private void TriggerBeamDisableOnFire()
+        {
+            if (beamEffect == null) return;
+
+            if (_beamDisableCoroutine != null)
+            {
+                StopCoroutine(_beamDisableCoroutine);
+            }
+
+            if (gameObject.activeInHierarchy)
+            {
+                _beamDisableCoroutine = StartCoroutine(BeamDisableRoutine());
+            }
+        }
+
+        private IEnumerator BeamDisableRoutine()
+        {
+            _isBeamDisabledOnFire = true;
+            if (beamEffect != null)
+            {
+                beamEffect.SetBeamVisible(false);
+            }
+
+            // Kural 1: Ateş edildiğinde LineRenderer devre dışı kalır ve belirlenen süre sonra tekrar etkinleşir
+            float waitDuration = Mathf.Max(0.2f, beamDisableDuration);
+            yield return new WaitForSeconds(waitDuration);
+
+            _isBeamDisabledOnFire = false;
+            if (beamEffect != null && !_isReloading && _currentAmmo > 0)
+            {
+                beamEffect.SetBeamVisible(true);
+            }
+            _beamDisableCoroutine = null;
+        }
+
+        private Projectile GetPooledBullet(GameObject prefab, Transform parent)
+        {
+            while (_bulletPool.Count > 0)
+            {
+                Projectile p = _bulletPool.Dequeue();
+                if (p != null)
+                {
+                    p.transform.SetParent(parent, false);
+                    return p;
+                }
+            }
+
+            // Havuzda boşta mermi yoksa yenisini üret ve havuza bağla
+            GameObject bulletObj;
+            if (prefab != null)
+            {
+                bulletObj = Instantiate(prefab, parent);
+            }
+            else
+            {
+                bulletObj = new GameObject("Bullet", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Rigidbody2D), typeof(CircleCollider2D), typeof(Projectile));
+                bulletObj.transform.SetParent(parent, false);
+            }
+
+            Projectile projectile = bulletObj.GetComponent<Projectile>() ?? bulletObj.AddComponent<Projectile>();
+            projectile.OnReturnToPool += HandleBulletReturnedToPool;
+            return projectile;
+        }
+
+        private void HandleBulletReturnedToPool(Projectile proj)
+        {
+            if (proj != null && !_bulletPool.Contains(proj))
+            {
+                _bulletPool.Enqueue(proj);
             }
         }
 
@@ -468,30 +574,23 @@ namespace Game
             float area,
             int pierce,
             Sprite sprite,
-            Color color)
+            Color color,
+            Vector2 size)
         {
-            GameObject bulletObj;
-            if (prefab != null)
-            {
-                bulletObj = Instantiate(prefab, parent);
-            }
-            else
-            {
-                bulletObj = new GameObject("Bullet", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Projectile));
-                bulletObj.transform.SetParent(parent, false);
-            }
+            Projectile projectile = GetPooledBullet(prefab, parent);
+            GameObject bulletObj = projectile.gameObject;
 
             bulletObj.transform.SetAsLastSibling();
             bulletObj.transform.localScale = Vector3.one;
             bulletObj.transform.localRotation = Quaternion.identity;
 
-            RectTransform rt = bulletObj.GetComponent<RectTransform>();
+            RectTransform rt = projectile.RectTransform != null ? projectile.RectTransform : bulletObj.GetComponent<RectTransform>();
             if (rt != null)
             {
                 rt.anchorMin = new Vector2(0.5f, 0.5f);
                 rt.anchorMax = new Vector2(0.5f, 0.5f);
                 rt.pivot = new Vector2(0.5f, 0.5f);
-                rt.sizeDelta = new Vector2(34f, 52f);
+                rt.sizeDelta = size;
 
                 // Yolun alt sınırından namlu hizasında başlat
                 RectTransform roadRect = road != null ? road.GetComponent<RectTransform>() : null;
@@ -499,12 +598,7 @@ namespace Game
                 rt.anchoredPosition = new Vector2(offset.x, startY + offset.y);
             }
 
-            Projectile projectile = bulletObj.GetComponent<Projectile>();
-            if (projectile == null)
-            {
-                projectile = bulletObj.AddComponent<Projectile>();
-            }
-
+            bulletObj.SetActive(true);
             projectile.Initialize(target, damage, speed, lane, road, knockback, stun, slow, slowDur, area, pierce, sprite, color);
         }
 
@@ -543,6 +637,139 @@ namespace Game
                 case 10: return 1.60f;
                 default: return 0f;
             }
+        }
+
+        private Vector2 GetTierBulletSize(int tier)
+        {
+            switch (tier)
+            {
+                case 1:  return new Vector2(26f, 44f);
+                case 2:  return new Vector2(28f, 48f);
+                case 3:  return new Vector2(24f, 42f);
+                case 4:  return new Vector2(30f, 52f);
+                case 5:  return new Vector2(36f, 58f);
+                case 6:  return new Vector2(40f, 62f);
+                case 7:  return new Vector2(42f, 66f);
+                case 8:  return new Vector2(44f, 70f);
+                case 9:  return new Vector2(48f, 76f);
+                case 10: return new Vector2(54f, 84f);
+                default: return new Vector2(32f, 50f);
+            }
+        }
+
+        private float GetTierDefaultAreaRadius(int tier)
+        {
+            switch (tier)
+            {
+                case 6:  return 70f;
+                case 9:  return 90f;
+                case 10: return 110f;
+                default: return 0f;
+            }
+        }
+
+        private int GetTierDefaultPierce(int tier)
+        {
+            switch (tier)
+            {
+                case 7:  return 1;
+                case 10: return 2;
+                default: return 0;
+            }
+        }
+
+        private void PlayMuzzleFlash(Color bulletColor, bool isDual, float dualSpacing)
+        {
+            if (!gameObject.activeInHierarchy) return;
+
+            if (!isDual)
+            {
+                SpawnSingleMuzzleFlash(Vector2.zero, bulletColor);
+            }
+            else
+            {
+                float halfD = dualSpacing * 0.5f;
+                SpawnSingleMuzzleFlash(new Vector2(-halfD, 0f), bulletColor);
+                SpawnSingleMuzzleFlash(new Vector2(halfD, 0f), bulletColor);
+            }
+        }
+
+        private void SpawnSingleMuzzleFlash(Vector2 localOffset, Color color)
+        {
+            GameObject flashObj = new GameObject("MuzzleFlash", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            flashObj.transform.SetParent(transform, false);
+
+            RectTransform rt = flashObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(55f, 55f);
+            rt.anchoredPosition = new Vector2(localOffset.x, 60f + localOffset.y);
+
+            Image img = flashObj.GetComponent<Image>();
+            img.color = color;
+            Sprite firstFrame = Resources.Load<Sprite>("Picture/Shoot fx/Shoot fx-animation_00");
+            if (firstFrame != null)
+            {
+                img.sprite = firstFrame;
+            }
+
+            StartCoroutine(AnimateMuzzleFlash(flashObj, img));
+        }
+
+        private IEnumerator AnimateMuzzleFlash(GameObject flashObj, Image img)
+        {
+            float frameDuration = 0.02f;
+            for (int i = 0; i <= 4; i++)
+            {
+                if (flashObj == null) yield break;
+
+                Sprite s = Resources.Load<Sprite>($"Picture/Shoot fx/Shoot fx-animation_{i:D2}");
+                if (s != null && img != null)
+                {
+                    img.sprite = s;
+                }
+                yield return new WaitForSeconds(frameDuration);
+            }
+
+            if (flashObj != null)
+            {
+                Destroy(flashObj);
+            }
+        }
+
+        private void PlayRecoil()
+        {
+            if (!gameObject.activeInHierarchy) return;
+            StartCoroutine(RecoilRoutine());
+        }
+
+        private IEnumerator RecoilRoutine()
+        {
+            Transform tr = transform;
+            Vector3 originalLocalPos = tr.localPosition;
+            Vector3 kickPos = originalLocalPos + new Vector3(0f, -5f, 0f);
+
+            float kickTime = 0.03f;
+            float recoverTime = 0.06f;
+            float elapsed = 0f;
+
+            while (elapsed < kickTime)
+            {
+                elapsed += Time.deltaTime;
+                tr.localPosition = Vector3.Lerp(originalLocalPos, kickPos, elapsed / kickTime);
+                yield return null;
+            }
+
+            elapsed = 0f;
+            while (elapsed < recoverTime)
+            {
+                elapsed += Time.deltaTime;
+                tr.localPosition = Vector3.Lerp(kickPos, originalLocalPos, elapsed / recoverTime);
+                yield return null;
+            }
+
+            tr.localPosition = originalLocalPos;
         }
 
         private Sprite GetTierDefaultBulletSprite(int tier)

@@ -1,6 +1,8 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 using Game.Data;
 
 namespace Game
@@ -54,6 +56,7 @@ namespace Game
         private Coroutine _reloadCoroutine;
         private Coroutine _stunCoroutine;
         private int _laneIndex = -1;
+        private readonly Queue<EnemyProjectile> _enemyBulletPool = new Queue<EnemyProjectile>();
         #endregion
 
         #region Properties
@@ -76,6 +79,41 @@ namespace Game
             {
                 enemy = GetComponent<Enemy>();
             }
+        }
+
+        private void OnEnable()
+        {
+            if (enemy == null)
+            {
+                enemy = GetComponent<Enemy>();
+            }
+            if (enemy != null && enemy.HealthController != null)
+            {
+                enemy.HealthController.OnDeath += HandleEnemyDeath;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (enemy != null && enemy.HealthController != null)
+            {
+                enemy.HealthController.OnDeath -= HandleEnemyDeath;
+            }
+            StopAllCoroutines();
+            _isReloading = false;
+            _isStunned = false;
+            _reloadCoroutine = null;
+            _stunCoroutine = null;
+        }
+
+        private void HandleEnemyDeath()
+        {
+            StopAllCoroutines();
+            _isReloading = false;
+            _isStunned = false;
+            _reloadCoroutine = null;
+            _stunCoroutine = null;
+            SetTargetTower(null);
         }
 
         private void Update()
@@ -149,16 +187,31 @@ namespace Game
                 StopCoroutine(_reloadCoroutine);
                 _reloadCoroutine = null;
             }
+
+            PrewarmEnemyBulletPool();
+        }
+
+        private void PrewarmEnemyBulletPool()
+        {
+            int count = Mathf.Max(3, MagazineCapacity);
+            for (int i = 0; i < count; i++)
+            {
+                EnemyProjectile p = GetPooledEnemyProjectile(transform);
+                if (p != null)
+                {
+                    p.ReturnToPool();
+                }
+            }
         }
 
         /// <summary>
         /// Yolun bitimine gelen düşmanın koridordaki kuleye veya boş aktif slota saldırısını koordine eder.
-        /// Kule varsa kuleye hasar verir ve kule yok edildiğinde ActiveSlot'u kapatır.
+        /// Kule varsa kuleye sürekli mermi fırlatır ve kule yok edildiğinde ActiveSlot'u kapatır.
         /// Kule yoksa ActiveSlot'u doğrudan pasif hale getirip kapatır.
         /// </summary>
         private void HandleLaneDefenseEngagement()
         {
-            if (_isReloading)
+            if (enemy != null && enemy.HealthController != null && enemy.HealthController.IsDead)
                 return;
 
             int lane = _laneIndex >= 0 ? _laneIndex : (enemy != null ? enemy.LaneIndex : -1);
@@ -174,7 +227,7 @@ namespace Game
                 return;
             }
 
-            // 2. Kule yoksa, o hizadaki ActiveSlot'u DİREKT pasif et (beklemeden hemen kapat)
+            // 2. Kule yoksa veya kule öldüyse, o hizadaki ActiveSlot'u DİREKT pasif et (beklemeden hemen kapat)
             SetTargetTower(null);
             if (GameManager.Instance != null && !GameManager.Instance.IsActiveSlotDestroyed(lane))
             {
@@ -187,47 +240,28 @@ namespace Game
 
         private void TryAttackTower(Tower targetTower, int lane)
         {
-            float attackInterval = 1f / FireRate;
-            if (Time.time - _lastAttackTime < attackInterval)
+            if (enemy != null && enemy.HealthController != null && enemy.HealthController.IsDead)
                 return;
 
-            if (_currentAmmo <= 0)
+            if (targetTower == null || !targetTower.gameObject.activeInHierarchy || 
+                (targetTower.HealthController != null && targetTower.HealthController.IsDead))
             {
-                StartReload();
-                return;
-            }
-
-            _lastAttackTime = Time.time;
-            _currentAmmo--;
-
-            float damageToDeal = Damage;
-            if (targetTower.HealthController != null)
-            {
-                targetTower.HealthController.TakeDamage(damageToDeal);
-            }
-
-            OnAttack?.Invoke(targetTower, damageToDeal);
-            Debug.Log($"[{nameof(EnemyCombatController)}] {gameObject.name} Lane {_laneIndex} kulesine saldırdı! Hasar: {damageToDeal}.");
-
-            // Kule yok edildiğinde ActiveSlot'u hemen kapat
-            if (targetTower.HealthController != null && targetTower.HealthController.IsDead)
-            {
-                Debug.Log($"[{nameof(EnemyCombatController)}] {targetTower.name} yok edildi! Koridor {lane} ActiveSlot kapatılıyor.");
-                targetTower.gameObject.SetActive(false);
-                if (GameManager.Instance != null && !GameManager.Instance.IsActiveSlotDestroyed(lane))
-                {
-                    Transform slot = GameManager.Instance.GetActiveSlot(lane);
-                    GameManager.Instance.DestroyActiveSlot(lane);
-                    OnActiveSlotDestroyed?.Invoke(lane, slot);
-                }
                 SetTargetTower(null);
                 return;
             }
 
-            if (_currentAmmo <= 0)
-            {
-                StartReload();
-            }
+            float attackInterval = 1f / FireRate;
+            if (Time.time - _lastAttackTime < attackInterval)
+                return;
+
+            _lastAttackTime = Time.time;
+            float damageToDeal = Damage;
+
+            // Görünür düşman saldırı nesnesi (EnemyProjectile) fırlat
+            SpawnEnemyProjectile(targetTower, lane, damageToDeal);
+
+            OnAttack?.Invoke(targetTower, damageToDeal);
+            Debug.Log($"[{nameof(EnemyCombatController)}] {gameObject.name} Lane {lane} kulesine saldırı mermisi ateşledi! Hasar: {damageToDeal}.");
         }
 
         private void UpdateTargetTower()
@@ -312,23 +346,213 @@ namespace Game
 
         private void PerformAttack()
         {
+            if (enemy != null && enemy.HealthController != null && enemy.HealthController.IsDead)
+                return;
+
             _lastAttackTime = Time.time;
             _currentAmmo--;
 
             float damageToDeal = Damage;
-            if (_currentTargetTower != null && _currentTargetTower.HealthController != null)
+            if (_currentTargetTower != null)
             {
-                _currentTargetTower.HealthController.TakeDamage(damageToDeal);
+                int lane = _laneIndex >= 0 ? _laneIndex : (enemy != null ? enemy.LaneIndex : -1);
+                SpawnEnemyProjectile(_currentTargetTower, lane, damageToDeal);
             }
 
             OnAttack?.Invoke(_currentTargetTower, damageToDeal);
 
-            Debug.Log($"[{nameof(EnemyCombatController)}] {gameObject.name} kuleye saldırdı! Hasar: {damageToDeal}. Kalan mermi: {_currentAmmo}/{MagazineCapacity}");
+            Debug.Log($"[{nameof(EnemyCombatController)}] {gameObject.name} kuleye mermi fırlattı! Hasar: {damageToDeal}. Kalan mermi: {_currentAmmo}/{MagazineCapacity}");
 
             if (_currentAmmo <= 0)
             {
                 StartReload();
             }
+        }
+
+        private EnemyProjectile GetPooledEnemyProjectile(Transform parent)
+        {
+            while (_enemyBulletPool.Count > 0)
+            {
+                EnemyProjectile p = _enemyBulletPool.Dequeue();
+                if (p != null)
+                {
+                    p.transform.SetParent(parent, false);
+                    return p;
+                }
+            }
+
+            // Havuzda boşta mermi yoksa yenisini üret ve havuza bağla
+            GameObject projObj = new GameObject("EnemyProjectile", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Rigidbody2D), typeof(BoxCollider2D), typeof(EnemyProjectile));
+            projObj.transform.SetParent(parent, false);
+
+            EnemyProjectile projectile = projObj.GetComponent<EnemyProjectile>() ?? projObj.AddComponent<EnemyProjectile>();
+            projectile.OnReturnToPool += HandleEnemyBulletReturnedToPool;
+            return projectile;
+        }
+
+        private void HandleEnemyBulletReturnedToPool(EnemyProjectile proj)
+        {
+            if (proj != null && !_enemyBulletPool.Contains(proj))
+            {
+                _enemyBulletPool.Enqueue(proj);
+            }
+        }
+
+        public struct EnemyBulletConfig
+        {
+            public Sprite Sprite;
+            public Color Color;
+            public Vector2 Size;
+            public float Speed;
+        }
+
+        public int GetEnemyTier()
+        {
+            if (enemy != null)
+            {
+                if (enemy.Data != null && !string.IsNullOrEmpty(enemy.Data.Id))
+                {
+                    var matchId = System.Text.RegularExpressions.Regex.Match(enemy.Data.Id, @"(\d+)");
+                    if (matchId.Success && int.TryParse(matchId.Groups[1].Value, out int idVal))
+                    {
+                        return Mathf.Clamp(idVal, 1, 10);
+                    }
+                }
+                var matchName = System.Text.RegularExpressions.Regex.Match(enemy.gameObject.name, @"Monster(\d+)");
+                if (matchName.Success && int.TryParse(matchName.Groups[1].Value, out int nameVal))
+                {
+                    return Mathf.Clamp(nameVal, 1, 10);
+                }
+            }
+            return 1;
+        }
+
+        public EnemyBulletConfig GetEnemyBulletConfig(int tier)
+        {
+            EnemyBulletConfig cfg = new EnemyBulletConfig();
+            switch (tier)
+            {
+                case 1: // Goblin Scout: Zehirli iğne mermisi (Toxic Green Dart)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/1");
+                    cfg.Color = new Color(0.20f, 1.00f, 0.25f, 1f);
+                    cfg.Size = new Vector2(22f, 38f);
+                    cfg.Speed = 1250f;
+                    break;
+                case 2: // Goblin Runner: Elektrikli sarı iğne (Electric Stinger)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/1");
+                    cfg.Color = new Color(1.00f, 0.90f, 0.15f, 1f);
+                    cfg.Size = new Vector2(20f, 36f);
+                    cfg.Speed = 1350f;
+                    break;
+                case 3: // Orc Warrior: Alevli kırmızı kurşun (Flame Slug)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/2");
+                    cfg.Color = new Color(1.00f, 0.45f, 0.10f, 1f);
+                    cfg.Size = new Vector2(28f, 44f);
+                    cfg.Speed = 1150f;
+                    break;
+                case 4: // Orc Guard: Erimiş bronz zırh delici mermi (Molten Bronze Bolt)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/2");
+                    cfg.Color = new Color(0.95f, 0.58f, 0.20f, 1f);
+                    cfg.Size = new Vector2(30f, 48f);
+                    cfg.Speed = 1100f;
+                    break;
+                case 5: // Troll Brute: Zümrüt bataklık asidi güllesi (Slime Acid Orb)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/4");
+                    cfg.Color = new Color(0.10f, 0.90f, 0.45f, 1f);
+                    cfg.Size = new Vector2(34f, 34f);
+                    cfg.Speed = 1000f;
+                    break;
+                case 6: // Shadow Stalker: Hayalet gölge kristali (Phantom Void Needle)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/3");
+                    cfg.Color = new Color(0.75f, 0.22f, 1.00f, 1f);
+                    cfg.Size = new Vector2(24f, 46f);
+                    cfg.Speed = 1300f;
+                    break;
+                case 7: // Stone Golem: Toprak/Kaya mermisi (Earth Boulder Shot)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/4");
+                    cfg.Color = new Color(0.88f, 0.62f, 0.22f, 1f);
+                    cfg.Size = new Vector2(36f, 36f);
+                    cfg.Speed = 950f;
+                    break;
+                case 8: // Berserker Chieftain: Kan kırmızısı öfke dikeni (Blood Rage Spike)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/3");
+                    cfg.Color = new Color(0.98f, 0.08f, 0.18f, 1f);
+                    cfg.Size = new Vector2(28f, 48f);
+                    cfg.Speed = 1250f;
+                    break;
+                case 9: // Ogre Tyrant: Karanlık plazma kapsülü (Dread Plasma Capsule)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/2");
+                    cfg.Color = new Color(0.50f, 0.15f, 0.95f, 1f);
+                    cfg.Size = new Vector2(32f, 52f);
+                    cfg.Speed = 1050f;
+                    break;
+                case 10: // Dragon Overlord: Cehennem ateşi küresi (Hellfire Core Blast)
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/4");
+                    cfg.Color = new Color(1.00f, 0.22f, 0.05f, 1f);
+                    cfg.Size = new Vector2(40f, 40f);
+                    cfg.Speed = 1200f;
+                    break;
+                default:
+                    cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/2");
+                    cfg.Color = new Color(1.00f, 0.22f, 0.32f, 1f);
+                    cfg.Size = new Vector2(28f, 46f);
+                    cfg.Speed = 1100f;
+                    break;
+            }
+
+            if (cfg.Sprite == null)
+            {
+                cfg.Sprite = Resources.Load<Sprite>("Picture/Bullets/2");
+            }
+
+            return cfg;
+        }
+
+        /// <summary>
+        /// Savunma kulesine doğru uçan görünür düşman saldırı mermisi (EnemyProjectile) üretir veya havuzdan çeker.
+        /// Her Enemy türüne özel mermi sprite'ı, rengi ve fiziksel parametreleri uygular.
+        /// </summary>
+        private void SpawnEnemyProjectile(Tower targetTower, int lane, float damageAmount)
+        {
+            if (targetTower == null) return;
+
+            Transform road = null;
+            if (GameManager.Instance != null && lane >= 0 && lane < GameManager.Instance.EnemyRoads.Count)
+            {
+                road = GameManager.Instance.EnemyRoads[lane];
+            }
+
+            Transform parent = road != null ? road : (enemy != null && enemy.RoadTransform != null ? enemy.RoadTransform : transform.parent);
+            if (parent == null)
+            {
+                Canvas canvas = FindAnyObjectByType<Canvas>();
+                if (canvas != null) parent = canvas.transform;
+            }
+
+            EnemyProjectile proj = GetPooledEnemyProjectile(parent);
+            GameObject projObj = proj.gameObject;
+            projObj.transform.SetAsLastSibling();
+            projObj.transform.localScale = Vector3.one;
+
+            int enemyTier = GetEnemyTier();
+            EnemyBulletConfig bulletCfg = GetEnemyBulletConfig(enemyTier);
+
+            RectTransform rt = projObj.GetComponent<RectTransform>();
+            if (rt != null)
+            {
+                rt.anchorMin = new Vector2(0.5f, 0.5f);
+                rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = bulletCfg.Size;
+
+                // Düşmanın namlu/gövde alt hizasından fırlat
+                RectTransform enemyRect = GetComponent<RectTransform>();
+                Vector2 startPos = enemyRect != null ? enemyRect.anchoredPosition + new Vector2(0f, -30f) : Vector2.zero;
+                rt.anchoredPosition = startPos;
+            }
+
+            projObj.SetActive(true);
+            proj.Initialize(targetTower, damageAmount, bulletCfg.Speed, lane, road, bulletCfg.Sprite, bulletCfg.Color);
         }
 
         public void StartReload()

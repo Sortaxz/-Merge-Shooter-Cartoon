@@ -8,20 +8,24 @@ namespace Game
 {
     /// <summary>
     /// Kulelerden fırlatılan mermi / roket / lazer nesnelerini yöneten bileşen.
-    /// Hedefe doğru uçar, hedefe veya koridordaki düşmana çarptığında hasar verir ve
-    /// merminin özelliklerine göre (Geri İtme / Knockback, Sersemletme / Stun, Yavaşlatma / Slow, Alan Hasarı / Area)
-    /// düşman üzerinde etkilerini uygular.
+    /// Rigidbody2D kullanarak hedefe doğru fiziksel olarak uçar, duraksamaz.
+    /// Düşmana veya koridordaki canavara çarptığında hasar ve efektleri uygular,
+    /// çarpışma sonrası kendisini devre dışı bırakıp (Disable) kulenin mühimmat havuzuna (Pool) iade eder.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(RectTransform))]
+    [RequireComponent(typeof(Rigidbody2D))]
+    [RequireComponent(typeof(CircleCollider2D))]
     public class Projectile : MonoBehaviour
     {
         [Header("Görsel & Referanslar")]
         [SerializeField] private Image bulletImage;
         [SerializeField] private RectTransform rectTransform;
+        [SerializeField] private Rigidbody2D rb2d;
+        [SerializeField] private CircleCollider2D circleCollider;
 
         [Header("Hareket Parametreleri")]
-        [Tooltip("Merminin uçuş hızı (UI birimi / saniye).")]
+        [Tooltip("Merminin fiziksel uçuş hızı (Birim / saniye).")]
         [SerializeField] private float speed = 1500f;
         [Tooltip("Düşmana çarpma algılama mesafesi (piksel).")]
         [SerializeField] private float hitRadius = 50f;
@@ -50,6 +54,19 @@ namespace Game
         [Tooltip("Merminin delip geçebileceği düşman adedi (0 ise ilk düşmanda yok olur).")]
         [SerializeField] private int pierceCount = 0;
 
+        [Header("Görsel Efektler")]
+        [Tooltip("Mermi arkasında uçuş izi (Trail) oluşturulsun mu.")]
+        [SerializeField] private bool enableTrailEffect = true;
+        [Tooltip("Düşmana çarpma anında patlama ve kıvılcım efekti (Impact Burst) oynatılsın mı.")]
+        [SerializeField] private bool enableImpactBurst = true;
+
+        #region Events & Pooling
+        /// <summary>
+        /// Mermi hedefe çarptığında veya menzil dışına çıktığında havuza iade edilmek üzere tetiklenir.
+        /// </summary>
+        public event Action<Projectile> OnReturnToPool;
+        #endregion
+
         #region Runtime State
         private Enemy _target;
         private int _laneIndex = -1;
@@ -59,7 +76,11 @@ namespace Game
         private float _spawnTime;
         private int _currentPiercesRemaining;
         private readonly HashSet<Enemy> _hitEnemies = new HashSet<Enemy>();
-        private bool _isDestroyed = false;
+        private bool _isReturnedToPool = false;
+        private bool _isActive = false;
+        private Coroutine _trailCoroutine;
+        private Material _bulletMaterialInstance;
+        private static Sprite[] _cachedShootFrames;
         #endregion
 
         #region Properties
@@ -75,6 +96,8 @@ namespace Game
         public int LaneIndex => _laneIndex;
         public Image BulletImage => bulletImage;
         public RectTransform RectTransform => rectTransform;
+        public Rigidbody2D Rigidbody2D => rb2d;
+        public bool IsActive => _isActive;
         #endregion
 
         private void Awake()
@@ -87,10 +110,39 @@ namespace Game
             {
                 bulletImage = GetComponent<Image>();
             }
+            if (rb2d == null)
+            {
+                rb2d = GetComponent<Rigidbody2D>();
+            }
+            if (circleCollider == null)
+            {
+                circleCollider = GetComponent<CircleCollider2D>();
+            }
+
+            ConfigurePhysics();
+        }
+
+        private void ConfigurePhysics()
+        {
+            if (rb2d != null)
+            {
+                rb2d.bodyType = RigidbodyType2D.Kinematic;
+                rb2d.gravityScale = 0f;
+                rb2d.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+                rb2d.interpolation = RigidbodyInterpolation2D.Interpolate;
+                rb2d.freezeRotation = true;
+                rb2d.simulated = true;
+            }
+
+            if (circleCollider != null)
+            {
+                circleCollider.isTrigger = true;
+                circleCollider.radius = 28f;
+            }
         }
 
         /// <summary>
-        /// Mermiyi hedef, hız, hasar ve özel efekt parametreleriyle başlatır.
+        /// Mermiyi hedef, hız, hasar, özel efekt parametreleri ve Shader Graph materyali ile başlatır.
         /// </summary>
         public void Initialize(
             Enemy target,
@@ -120,7 +172,8 @@ namespace Game
             pierceCount = pierce;
             _currentPiercesRemaining = pierce;
             _spawnTime = Time.time;
-            _isDestroyed = false;
+            _isReturnedToPool = false;
+            _isActive = true;
             _hitEnemies.Clear();
 
             if (_roadTransform != null)
@@ -128,10 +181,14 @@ namespace Game
                 _roadRect = _roadTransform.GetComponent<RectTransform>();
             }
 
+            ConfigurePhysics();
+
             if (bulletImage == null)
             {
                 bulletImage = GetComponent<Image>();
             }
+
+            Color bulletColor = color.HasValue ? color.Value : Color.white;
 
             if (bulletImage != null)
             {
@@ -144,78 +201,133 @@ namespace Game
                     bulletImage.sprite = Resources.Load<Sprite>("Picture/Bullets/2");
                 }
 
-                if (color.HasValue)
+                bulletImage.color = bulletColor;
+
+                // Shader Graph / Custom Energy Shader uygulama
+                ApplyEnergyShaderMaterial(bulletColor);
+            }
+
+            // Merminin yönünü yukarıya doğru ayarla
+            _moveDirection = Vector2.up;
+            transform.localRotation = Quaternion.identity;
+
+            if (rb2d != null)
+            {
+                rb2d.simulated = true;
+                rb2d.linearVelocity = _moveDirection * speed;
+            }
+
+            EnsureCachedShootFrames();
+
+            if (enableTrailEffect && gameObject.activeInHierarchy)
+            {
+                if (_trailCoroutine != null) StopCoroutine(_trailCoroutine);
+                _trailCoroutine = StartCoroutine(TrailCoroutine());
+            }
+        }
+
+        private void ApplyEnergyShaderMaterial(Color bulletColor)
+        {
+            if (_bulletMaterialInstance == null)
+            {
+                Material sourceMat = Resources.Load<Material>("Materials/TowerBulletMaterial");
+                if (sourceMat == null)
                 {
-                    bulletImage.color = color.Value;
+                    Shader energyShader = Shader.Find("Custom/EnergyProjectile");
+                    if (energyShader == null) energyShader = Shader.Find("UI/Default");
+                    _bulletMaterialInstance = new Material(energyShader);
                 }
                 else
                 {
-                    bulletImage.color = Color.white;
+                    _bulletMaterialInstance = new Material(sourceMat);
                 }
             }
 
-            // Merminin yönünü yukarı doğru ayarla
-            _moveDirection = Vector2.up;
-            transform.localRotation = Quaternion.identity;
+            if (_bulletMaterialInstance != null && bulletImage != null)
+            {
+                if (_bulletMaterialInstance.HasProperty("_Color"))
+                {
+                    _bulletMaterialInstance.SetColor("_Color", bulletColor);
+                }
+                bulletImage.material = _bulletMaterialInstance;
+            }
         }
 
         private void Update()
         {
-            if (_isDestroyed) return;
+            if (!_isActive || _isReturnedToPool) return;
 
-            // Zaman aşımı kontrolü (3 saniyeden uzun yaşayan mermiler otomatik imha edilir)
+            // Zaman aşımı kontrolü (3.5 saniye sonra havuza iade)
             if (Time.time - _spawnTime > 3.5f)
             {
-                DestroySelf();
+                ReturnToPool();
                 return;
             }
 
-            Move();
-            CheckCollisions();
+            MoveStep(Time.deltaTime);
+            CheckProximityCollision();
         }
 
-        private void Move()
+        private void FixedUpdate()
         {
-            float step = speed * Time.deltaTime;
+            if (!_isActive || _isReturnedToPool) return;
 
-            if (rectTransform != null)
+            // Rigidbody2D fiziksel hızını dünya koordinatlarına göre uygula (Havada duraksamayı engeller ve trigger fiziklerini senkronize eder)
+            if (rb2d != null)
             {
-                // Eğer hedef hala canlı ve geçerliyse hedefe doğru hafif güdümlü yönel
-                if (_target != null && _target.gameObject.activeInHierarchy && _target.HealthController != null && !_target.HealthController.IsDead)
+                float worldFactor = (transform.lossyScale.y > 0.00001f) ? transform.lossyScale.y : 0.006f;
+                rb2d.linearVelocity = _moveDirection * (speed * worldFactor);
+                rb2d.position = transform.position;
+            }
+        }
+
+        /// <summary>
+        /// Merminin hedefe doğru her karede pürüzsüz ve kesintisiz fiziksel hareketi.
+        /// Hedef ölse veya kaybolsa bile mermi havada asla duraksamaz, yoluna devam eder.
+        /// </summary>
+        private void MoveStep(float dt)
+        {
+            // Eğer canlı ve geçerli bir hedef varsa yönü hedefe doğru pürüzsüzce hizala
+            if (_target != null && _target.gameObject.activeInHierarchy && _target.HealthController != null && !_target.HealthController.IsDead)
+            {
+                if (transform.parent == _target.transform.parent && rectTransform != null)
                 {
-                    Vector2 targetLocalPos;
-                    if (transform.parent == _target.transform.parent)
+                    RectTransform targetRt = _target.transform as RectTransform;
+                    if (targetRt != null)
                     {
-                        targetLocalPos = (_target.transform as RectTransform).anchoredPosition;
-                    }
-                    else
-                    {
-                        Vector3 worldTarget = _target.transform.position;
-                        Vector3 localInParent = transform.parent != null ? transform.parent.InverseTransformPoint(worldTarget) : worldTarget;
-                        targetLocalPos = new Vector2(localInParent.x, localInParent.y);
-                    }
-
-                    Vector2 currentPos = rectTransform.anchoredPosition;
-                    Vector2 toTarget = targetLocalPos - currentPos;
-
-                    // Mermi asla geriye dönmez, daima yukarıya doğru ilerler
-                    if (toTarget.y > 0f)
-                    {
-                        _moveDirection = toTarget.normalized;
-                    }
-                    else
-                    {
-                        _moveDirection = Vector2.up;
+                        Vector2 targetPos = targetRt.anchoredPosition;
+                        Vector2 currentPos = rectTransform.anchoredPosition;
+                        Vector2 toTarget = targetPos - currentPos;
+                        if (toTarget.sqrMagnitude > 1f)
+                        {
+                            _moveDirection = toTarget.normalized;
+                        }
                     }
                 }
                 else
                 {
+                    Vector3 diff = _target.transform.position - transform.position;
+                    if (diff.sqrMagnitude > 0.0001f)
+                    {
+                        _moveDirection = new Vector2(diff.x, diff.y).normalized;
+                    }
+                }
+            }
+            else
+            {
+                // Hedef yoksa veya öldüyse asla duraksama, yukarı doğru tam hız ilerle
+                if (_moveDirection.sqrMagnitude < 0.01f || _moveDirection.y < 0f)
+                {
                     _moveDirection = Vector2.up;
                 }
+            }
 
-                rectTransform.anchoredPosition += _moveDirection * step;
+            // Canvas UI RectTransform koordinatlarını güncelle
+            if (rectTransform != null)
+            {
+                rectTransform.anchoredPosition += _moveDirection * (speed * dt);
 
-                // Yön rotasyonu
+                // Açı rotasyonu
                 if (_moveDirection.sqrMagnitude > 0.001f)
                 {
                     float angle = Mathf.Atan2(_moveDirection.y, _moveDirection.x) * Mathf.Rad2Deg - 90f;
@@ -223,101 +335,132 @@ namespace Game
                 }
 
                 // Ekran üstü sınır kontrolü
-                float topLimit = _roadRect != null ? _roadRect.rect.yMax + 100f : 2000f;
+                float topLimit = _roadRect != null ? _roadRect.rect.yMax + 120f : 2500f;
                 if (rectTransform.anchoredPosition.y > topLimit)
                 {
-                    DestroySelf();
+                    ReturnToPool();
                 }
-            }
-            else
-            {
-                transform.position += (Vector3)(_moveDirection * step);
             }
         }
 
-        private void CheckCollisions()
+        private void OnTriggerEnter2D(Collider2D other)
         {
-            if (_isDestroyed) return;
+            if (!_isActive || _isReturnedToPool) return;
+            // Minimum uçuş süresi geçmeden trigger çarpışması tetiklenemez
+            if (Time.time - _spawnTime < 0.04f) return;
+
+            Enemy enemy = other.GetComponentInParent<Enemy>() ?? other.GetComponent<Enemy>();
+            if (enemy != null && !_hitEnemies.Contains(enemy))
+            {
+                if (enemy.HealthController != null && enemy.HealthController.IsDead)
+                    return;
+
+                HitEnemy(enemy);
+            }
+        }
+
+        private void CheckProximityCollision()
+        {
+            if (!_isActive || _isReturnedToPool) return;
+
+            // Minimum uçuş süresi: Merminin oluşturulduğu ilk karede anında silinmesini kesinlikle engeller!
+            if (Time.time - _spawnTime < 0.04f) return;
 
             // 1. Doğrudan hedefe olan mesafe kontrolü
             if (_target != null && _target.gameObject.activeInHierarchy && _target.HealthController != null && !_target.HealthController.IsDead)
             {
-                float dist = Vector3.Distance(transform.position, _target.transform.position);
-                // Canvas piksellerine dönüştürerek mesafe kontrolü
-                if (dist <= hitRadius || IsCloseEnoughInLocalSpace(_target))
+                if (IsCloseEnoughToEnemy(_target))
                 {
                     HitEnemy(_target);
                     return;
                 }
             }
 
-            // 2. Kendi koridorundaki diğer düşmanlarla temas kontrolü (Hedef yoksa veya hedef arkadaysa)
+            // 2. Kendi koridorundaki diğer düşmanlarla temas kontrolü
             if (GameManager.Instance != null && _laneIndex >= 0)
             {
                 List<Enemy> enemiesInLane = GameManager.Instance.GetEnemiesInLane(_laneIndex);
-                for (int i = 0; i < enemiesInLane.Count; i++)
+                if (enemiesInLane != null)
                 {
-                    Enemy e = enemiesInLane[i];
-                    if (e == null || !e.gameObject.activeInHierarchy || _hitEnemies.Contains(e))
-                        continue;
-                    if (e.HealthController != null && e.HealthController.IsDead)
-                        continue;
-
-                    if (IsCloseEnoughInLocalSpace(e))
+                    for (int i = 0; i < enemiesInLane.Count; i++)
                     {
-                        HitEnemy(e);
-                        return;
+                        Enemy e = enemiesInLane[i];
+                        if (e == null || !e.gameObject.activeInHierarchy || _hitEnemies.Contains(e))
+                            continue;
+                        if (e.HealthController != null && e.HealthController.IsDead)
+                            continue;
+
+                        if (IsCloseEnoughToEnemy(e))
+                        {
+                            HitEnemy(e);
+                            return;
+                        }
                     }
                 }
             }
         }
 
-        private bool IsCloseEnoughInLocalSpace(Enemy enemy)
+        private bool IsCloseEnoughToEnemy(Enemy enemy)
         {
             if (enemy == null || rectTransform == null) return false;
 
             RectTransform enemyRect = enemy.GetComponent<RectTransform>();
             if (enemyRect == null) return false;
 
+            // Eğer mermi ve düşman aynı yol (EnemyRoad) içerisindeyse:
             if (transform.parent == enemy.transform.parent)
             {
                 Vector2 diff = enemyRect.anchoredPosition - rectTransform.anchoredPosition;
-                return Mathf.Abs(diff.x) <= hitRadius && Mathf.Abs(diff.y) <= hitRadius;
+                bool horiz = Mathf.Abs(diff.x) <= hitRadius;
+                // Mermi yukarı doğru uçtuğu için: hedefe ulaşmış veya hafif geçmiş olması (diff.y <= hitRadius)
+                bool vert = Mathf.Abs(diff.y) <= hitRadius || (diff.y <= 0f && diff.y >= -hitRadius);
+                return horiz && vert;
             }
             else
             {
-                Vector3 worldDiff = enemy.transform.position - transform.position;
-                float worldDist = worldDiff.magnitude;
-                return worldDist < 0.6f || worldDist < (hitRadius * 0.01f);
+                Canvas canvas = GetComponentInParent<Canvas>();
+                Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                Vector2 screenBullet = RectTransformUtility.WorldToScreenPoint(cam, transform.position);
+                Vector2 screenEnemy = RectTransformUtility.WorldToScreenPoint(cam, enemy.transform.position);
+                float screenDist = Vector2.Distance(screenBullet, screenEnemy);
+                return screenDist <= hitRadius;
             }
         }
 
         private void HitEnemy(Enemy primaryEnemy)
         {
-            if (_isDestroyed || primaryEnemy == null) return;
+            if (!_isActive || _isReturnedToPool || primaryEnemy == null) return;
 
             _hitEnemies.Add(primaryEnemy);
 
-            // 1. Temel hasar ve efektleri doğrudan hedefe uygula
+            // Çarpma patlama efekti (Impact Burst VFX)
+            if (enableImpactBurst)
+            {
+                Color burstColor = bulletImage != null ? bulletImage.color : Color.yellow;
+                SpawnImpactBurst(primaryEnemy.transform.position, burstColor);
+            }
+
+            // 1. Düşmana hasar ve fiziksel/debuff etkileri uygula
             ApplyEffectsToEnemy(primaryEnemy, damage);
 
-            // 2. Alan hasarı (Area of Effect) kontrolü
+            // 2. Alan hasarı (Area of Effect)
             if (areaRadius > 0f && GameManager.Instance != null)
             {
                 IReadOnlyList<Enemy> allEnemies = GameManager.Instance.ActiveEnemies;
-                for (int i = 0; i < allEnemies.Count; i++)
+                if (allEnemies != null)
                 {
-                    Enemy nearby = allEnemies[i];
-                    if (nearby == null || nearby == primaryEnemy || _hitEnemies.Contains(nearby)) continue;
-                    if (nearby.HealthController != null && nearby.HealthController.IsDead) continue;
-
-                    float dist = Vector3.Distance(primaryEnemy.transform.position, nearby.transform.position);
-                    if (dist <= areaRadius || (primaryEnemy.transform.parent == nearby.transform.parent &&
-                        Vector2.Distance((primaryEnemy.transform as RectTransform).anchoredPosition,
-                                         (nearby.transform as RectTransform).anchoredPosition) <= areaRadius))
+                    for (int i = 0; i < allEnemies.Count; i++)
                     {
-                        _hitEnemies.Add(nearby);
-                        ApplyEffectsToEnemy(nearby, damage * 0.65f); // Alan hasarı %65
+                        Enemy nearby = allEnemies[i];
+                        if (nearby == null || nearby == primaryEnemy || _hitEnemies.Contains(nearby)) continue;
+                        if (nearby.HealthController != null && nearby.HealthController.IsDead) continue;
+
+                        float dist = Vector3.Distance(primaryEnemy.transform.position, nearby.transform.position);
+                        if (dist <= areaRadius)
+                        {
+                            _hitEnemies.Add(nearby);
+                            ApplyEffectsToEnemy(nearby, damage * 0.65f);
+                        }
                     }
                 }
             }
@@ -326,12 +469,12 @@ namespace Game
             if (_currentPiercesRemaining > 0)
             {
                 _currentPiercesRemaining--;
-                // Hedefi temizleyerek merminin uçuşuna devam etmesini sağla
                 _target = null;
             }
             else
             {
-                DestroySelf();
+                // Çarpışma tamamlandı: Mermiyi devre dışı bırak ve havuza iade et!
+                ReturnToPool();
             }
         }
 
@@ -375,11 +518,163 @@ namespace Game
             }
         }
 
-        private void DestroySelf()
+        /// <summary>
+        /// Mermiyi devre dışı bırakır (Disable) ve kulenin mühimmat havuzuna (Pool) geri döndürür.
+        /// </summary>
+        public void ReturnToPool()
         {
-            if (_isDestroyed) return;
-            _isDestroyed = true;
-            Destroy(gameObject);
+            if (_isReturnedToPool) return;
+            _isReturnedToPool = true;
+            _isActive = false;
+
+            if (rb2d != null)
+            {
+                rb2d.linearVelocity = Vector2.zero;
+                rb2d.simulated = false;
+            }
+
+            if (_trailCoroutine != null)
+            {
+                StopCoroutine(_trailCoroutine);
+                _trailCoroutine = null;
+            }
+
+            gameObject.SetActive(false);
+            OnReturnToPool?.Invoke(this);
+        }
+
+        private void EnsureCachedShootFrames()
+        {
+            if (_cachedShootFrames != null && _cachedShootFrames.Length > 0)
+                return;
+
+            List<Sprite> frames = new List<Sprite>();
+            for (int i = 0; i < 15; i++)
+            {
+                string framePath = $"Picture/Shoot fx/Shoot fx-animation_{i:D2}";
+                Sprite s = Resources.Load<Sprite>(framePath);
+                if (s != null)
+                {
+                    frames.Add(s);
+                }
+            }
+
+            if (frames.Count == 0)
+            {
+                Sprite[] loaded = Resources.LoadAll<Sprite>("Picture/Shoot fx");
+                if (loaded != null && loaded.Length > 0)
+                {
+                    frames.AddRange(loaded);
+                }
+            }
+
+            _cachedShootFrames = frames.ToArray();
+        }
+
+        private IEnumerator TrailCoroutine()
+        {
+            WaitForSeconds waitInterval = new WaitForSeconds(0.04f);
+            while (_isActive && !_isReturnedToPool && gameObject.activeInHierarchy)
+            {
+                SpawnTrailGhost();
+                yield return waitInterval;
+            }
+        }
+
+        private void SpawnTrailGhost()
+        {
+            if (!_isActive || _isReturnedToPool || transform.parent == null || bulletImage == null || bulletImage.sprite == null)
+                return;
+
+            GameObject ghost = new GameObject("TrailGhost", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            ghost.transform.SetParent(transform.parent, false);
+            ghost.transform.SetSiblingIndex(Mathf.Max(0, transform.GetSiblingIndex() - 1));
+
+            RectTransform ghostRect = ghost.GetComponent<RectTransform>();
+            ghostRect.anchorMin = rectTransform.anchorMin;
+            ghostRect.anchorMax = rectTransform.anchorMax;
+            ghostRect.pivot = rectTransform.pivot;
+            ghostRect.anchoredPosition = rectTransform.anchoredPosition;
+            ghostRect.sizeDelta = rectTransform.sizeDelta * 0.85f;
+            ghostRect.localRotation = rectTransform.localRotation;
+
+            Image ghostImg = ghost.GetComponent<Image>();
+            ghostImg.sprite = bulletImage.sprite;
+            Color baseColor = bulletImage.color;
+            ghostImg.color = new Color(baseColor.r, baseColor.g, baseColor.b, 0.45f);
+
+            StartCoroutine(AnimateTrailGhost(ghost, ghostImg, ghostRect));
+        }
+
+        private IEnumerator AnimateTrailGhost(GameObject ghostObj, Image img, RectTransform tr)
+        {
+            float duration = 0.12f;
+            float elapsed = 0f;
+            Vector2 initialSize = tr.sizeDelta;
+            Color c = img.color;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = elapsed / duration;
+                if (ghostObj == null) yield break;
+
+                img.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.45f, 0f, t));
+                tr.sizeDelta = Vector2.Lerp(initialSize, initialSize * 0.3f, t);
+                yield return null;
+            }
+
+            if (ghostObj != null)
+            {
+                Destroy(ghostObj);
+            }
+        }
+
+        private void SpawnImpactBurst(Vector3 worldPos, Color burstColor)
+        {
+            Transform parentTransform = transform.parent != null ? transform.parent : transform;
+            GameObject burstObj = new GameObject("ImpactBurst", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            burstObj.transform.SetParent(parentTransform, false);
+            burstObj.transform.position = worldPos;
+
+            RectTransform rt = burstObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(85f, 85f);
+
+            Image burstImg = burstObj.GetComponent<Image>();
+            burstImg.color = burstColor;
+
+            if (_cachedShootFrames != null && _cachedShootFrames.Length > 0)
+            {
+                burstImg.sprite = _cachedShootFrames[0];
+            }
+
+            StartCoroutine(AnimateImpactBurst(burstObj, burstImg, rt));
+        }
+
+        private IEnumerator AnimateImpactBurst(GameObject burstObj, Image img, RectTransform rt)
+        {
+            float frameDuration = 0.02f;
+            int maxFrames = _cachedShootFrames != null ? Mathf.Min(8, _cachedShootFrames.Length) : 0;
+
+            for (int i = 0; i < maxFrames; i++)
+            {
+                if (burstObj == null) yield break;
+
+                if (_cachedShootFrames != null && i < _cachedShootFrames.Length)
+                {
+                    img.sprite = _cachedShootFrames[i];
+                }
+
+                float scale = 0.8f + (i * 0.08f);
+                rt.localScale = new Vector3(scale, scale, 1f);
+
+                yield return new WaitForSeconds(frameDuration);
+            }
+
+            if (burstObj != null)
+            {
+                Destroy(burstObj);
+            }
         }
     }
 }

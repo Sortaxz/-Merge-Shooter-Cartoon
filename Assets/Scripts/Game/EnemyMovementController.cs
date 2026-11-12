@@ -268,6 +268,16 @@ namespace Game
 
             _rectTransform.anchoredPosition = targetPos;
             _knockbackCoroutine = null;
+
+            // Geri itme bittiğinde düşman canlıysa ve yolun sonundan geriye düşmüşse yürüyüşe devam et
+            if (enemy != null && enemy.HealthController != null && !enemy.HealthController.IsDead)
+            {
+                float bottomLimit = _roadRect != null ? _roadRect.rect.yMin + stoppingDistance : -350f;
+                if (_rectTransform.anchoredPosition.y > bottomLimit + 5f)
+                {
+                    StartMoving();
+                }
+            }
         }
 
         /// <summary>

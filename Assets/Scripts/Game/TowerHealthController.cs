@@ -85,6 +85,16 @@ namespace Game
             if (rawDamage <= 0f)
                 return 0f;
 
+            // Kural: Sadece aktif savaş slotunda (ActiveTowersBG / ActiveSlot) yer alan kuleler hasar alabilir.
+            // MergeGrid veya yedek slotlardaki kuleler hasar almaz.
+            if (tower != null && tower.CombatController != null)
+            {
+                if (!tower.CombatController.IsInActiveCombatSlot())
+                {
+                    return 0f;
+                }
+            }
+
             TowerData data = tower != null ? tower.Data : null;
             if (data == null)
                 return 0f;

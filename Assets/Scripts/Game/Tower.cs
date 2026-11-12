@@ -13,6 +13,7 @@ namespace Game
     [RequireComponent(typeof(TowerCombatController))]
     [RequireComponent(typeof(TowerMovementController))]
     [RequireComponent(typeof(TowerUpgradeController))]
+    [RequireComponent(typeof(TowerVisualController))]
     public class Tower : MonoBehaviour, IEntity
     {
         [Header("Veri Referansı")]
@@ -23,6 +24,7 @@ namespace Game
         [SerializeField] private TowerCombatController combatController;
         [SerializeField] private TowerMovementController movementController;
         [SerializeField] private TowerUpgradeController upgradeController;
+        [SerializeField] private TowerVisualController visualController;
 
         #region Properties
         public TowerData Data => data;
@@ -31,6 +33,7 @@ namespace Game
         public TowerBeamEffect BeamEffect => combatController != null ? combatController.BeamEffect : null;
         public TowerMovementController MovementController => movementController;
         public TowerUpgradeController UpgradeController => upgradeController;
+        public TowerVisualController VisualController => visualController;
         #endregion
 
         private void Awake()
@@ -99,6 +102,11 @@ namespace Game
                 upgradeController.Initialize(this, startingUpgradeLevel: 1);
             }
 
+            if (visualController != null)
+            {
+                visualController.Initialize(this);
+            }
+
             if (movementController != null && movementController.CurrentSlot == null)
             {
                 movementController.SetCurrentSlot(transform.parent, animate: false);
@@ -123,6 +131,9 @@ namespace Game
 
             if (upgradeController == null)
                 upgradeController = GetComponent<TowerUpgradeController>() ?? gameObject.AddComponent<TowerUpgradeController>();
+
+            if (visualController == null)
+                visualController = GetComponent<TowerVisualController>() ?? gameObject.AddComponent<TowerVisualController>();
 
             // Slota yerleştirildiğinde slotun genişliğini veya layout'unu bozmamasını garantiye al
             UnityEngine.UI.LayoutElement le = GetComponent<UnityEngine.UI.LayoutElement>() ?? gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
