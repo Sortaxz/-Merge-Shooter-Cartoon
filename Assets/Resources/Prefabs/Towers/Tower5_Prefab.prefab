@@ -19,6 +19,7 @@ GameObject:
   - component: {fileID: 7761792271533114819}
   - component: {fileID: 4039272231408637184}
   - component: {fileID: 1499633522248893820}
+  - component: {fileID: 8818420540650362094}
   m_Layer: 0
   m_Name: Tower5_Prefab
   m_TagString: Untagged
@@ -280,6 +281,18 @@ MonoBehaviour:
   hpText: {fileID: 0}
   damageFlashColor: {r: 1, g: 0.35, b: 0.35, a: 1}
   flashDuration: 0.08
+--- !u!225 &8818420540650362094
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8605663184621961724}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &8605663184621961825
 GameObject:
   m_ObjectHideFlags: 0

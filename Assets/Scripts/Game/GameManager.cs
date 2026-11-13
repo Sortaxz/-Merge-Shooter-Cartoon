@@ -9,6 +9,18 @@ using Interfaces.Factories;
 namespace Game
 {
     /// <summary>
+    /// K01 / İ01: Oyunun evrelerini temsil eden enum.
+    /// </summary>
+    public enum GamePhase
+    {
+        None = 0,
+        Preparation = 1,
+        Combat = 2,
+        Defeat = 3,
+        Victory = 4
+    }
+
+    /// <summary>
     /// Oyunun ana akışını, grid yapısını, kule ve düşmanların sıralı üretimini yöneten merkezi yönetici sınıfı.
     /// Singleton deseniyle global erişim sağlar ve olay tabanlı (event-driven) mimari sunar.
     /// </summary>
@@ -76,6 +88,29 @@ namespace Game
         [Tooltip("ActiveTowersBG altındaki 6 aktif savaş slotu (ActiveSlot_0 .. ActiveSlot_5).")]
         [SerializeField] private List<Transform> activeSlots = new List<Transform>();
 
+        [Header("Hazırlık Evresi & Akış Yönetimi")]
+        [Tooltip("Savaş öncesi oyuncunun kulelerini düzenlemesi için verilen hazırlık süresi (saniye).")]
+        [SerializeField] private float preparationDuration = 5f;
+        [Tooltip("True ise hazırlık süresi dolduğunda savaş otomatik olarak başlatılır.")]
+        [SerializeField] private bool autoStartCombatAfterPreparation = true;
+
+        public GamePhase CurrentPhase { get; private set; } = GamePhase.None;
+        public float PreparationDuration
+        {
+            get => preparationDuration;
+            set => preparationDuration = Mathf.Max(0f, value);
+        }
+        public float RemainingPreparationTime { get; private set; }
+        public bool IsInPreparation => CurrentPhase == GamePhase.Preparation;
+        public bool IsInCombat => CurrentPhase == GamePhase.Combat;
+        public bool IsDefeated => _isDefeated;
+        public int LostLaneCount => _destroyedActiveSlotIndices.Count;
+        public int TotalLanesCount => (activeSlots != null && activeSlots.Count > 0) ? activeSlots.Count : 6;
+        public bool IsAllLanesLost => LostLaneCount >= TotalLanesCount;
+
+        private bool _isDefeated = false;
+        private Coroutine _preparationCoroutine;
+
         private readonly HashSet<int> _destroyedActiveSlotIndices = new HashSet<int>();
         private int _nextSpawnLaneCycle = 0;
 
@@ -87,6 +122,11 @@ namespace Game
         public static event Action<int, int> OnTowerSpawnProgress; // (current, total)
         public static event Action<int, int> OnEnemySpawnProgress; // (current, total)
         public static event Action<int, Transform> OnActiveSlotDestroyed; // (laneIndex, destroyedSlot)
+        public static event Action OnPreparationStarted;
+        public static event Action<float> OnPreparationTimerTick; // (remainingSeconds)
+        public static event Action OnCombatStarted;
+        public static event Action<int> OnDefeat; // (lostLaneCount)
+        public static event Action<GamePhase> OnPhaseChanged;
         #endregion
 
         #region Spawning State & Coroutine Handles
@@ -139,11 +179,24 @@ namespace Game
             InitializeLevelManager();
             InitializeGridSlots();
             InitializeEnemyRoadsAndSlots();
+            InitializeGameFactory();
+        }
+
+        /// <summary>
+        /// Kule ve düşman üretimi için GameFactory örneğini başlatır.
+        /// </summary>
+        public void InitializeGameFactory()
+        {
+            if (gridSlots == null || gridSlots.Length == 0)
+            {
+                InitializeGridSlots();
+            }
             GameFactory = new GameFactory(gridSlots);
         }
 
         private void Start()
         {
+            ResetActiveSlotsAndRoads();
             StartCoroutine(LockLanesLayoutCoroutine());
 
             if (loadLevelOnStart || gameplayData == null)
@@ -263,6 +316,7 @@ namespace Game
 
         private void OnDisable()
         {
+            StopPreparationCoroutine();
             StopAllSpawning();
         }
 
@@ -349,10 +403,26 @@ namespace Game
 
             if (activeTowersBgTransform != null)
             {
+                // ActiveTowersBG'yi BottomArea içinde ilk sibling (en arka katman) yaparak MergeGrid ve üzerindeki
+                // kulelerin/can barlarının ActiveTowersBG ve ActiveSlot görselleri altında kalmasını kesinlikle engelle
+                activeTowersBgTransform.SetAsFirstSibling();
+                if (mergeGridTransform != null)
+                {
+                    mergeGridTransform.SetSiblingIndex(1);
+                }
+
                 activeSlots.Clear();
                 for (int i = 0; i < activeTowersBgTransform.childCount; i++)
                 {
-                    activeSlots.Add(activeTowersBgTransform.GetChild(i));
+                    Transform slot = activeTowersBgTransform.GetChild(i);
+                    activeSlots.Add(slot);
+
+                    // Slot görselinin açık olduğunu garanti et
+                    var img = slot.GetComponent<UnityEngine.UI.Image>();
+                    if (img != null)
+                    {
+                        img.enabled = true;
+                    }
                 }
             }
         }
@@ -446,6 +516,9 @@ namespace Game
         public void ResetActiveSlotsAndRoads()
         {
             _destroyedActiveSlotIndices.Clear();
+            _isDefeated = false;
+            CurrentPhase = GamePhase.None;
+            StopPreparationCoroutine();
 
             if (activeSlots != null)
             {
@@ -454,15 +527,15 @@ namespace Game
                     if (activeSlots[i] != null)
                     {
                         activeSlots[i].gameObject.SetActive(true);
-                        UnityEngine.UI.Image[] slotImages = activeSlots[i].GetComponentsInChildren<UnityEngine.UI.Image>(true);
-                        for (int j = 0; j < slotImages.Length; j++)
+                        UnityEngine.UI.Image slotImage = activeSlots[i].GetComponent<UnityEngine.UI.Image>();
+                        if (slotImage != null)
                         {
-                            slotImages[j].enabled = true;
+                            slotImage.enabled = true;
                         }
-                        Collider2D[] slotColliders = activeSlots[i].GetComponentsInChildren<Collider2D>(true);
-                        for (int j = 0; j < slotColliders.Length; j++)
+                        Collider2D slotCollider = activeSlots[i].GetComponent<Collider2D>();
+                        if (slotCollider != null)
                         {
-                            slotColliders[j].enabled = true;
+                            slotCollider.enabled = true;
                         }
                     }
                 }
@@ -637,6 +710,7 @@ namespace Game
         /// Düşman yolunun sonuna geldiğinde kule yoksa, o koridordaki ActiveSlot objesini yok eder.
         /// Slot objesini veya EnemyRoad nesnesini Disable ETMEZ; sadece görsellerini gizler ve etkileşimi kapatır.
         /// Bu sayede HorizontalLayoutGroup diğer EnemyRoad'ların ve slotların boyutlarını ASLA büyütmez veya genişletmez.
+        /// K02 / İ02: Koridor kayıplarını tekil sayar ve 6 koridorun tamamı kaybedildiğinde yenilgi tetikler.
         /// </summary>
         public void DestroyActiveSlot(int laneIndex)
         {
@@ -645,10 +719,15 @@ namespace Game
                 InitializeEnemyRoadsAndSlots();
             }
 
-            if (laneIndex < 0 || laneIndex >= activeSlots.Count)
+            int totalLanes = TotalLanesCount;
+            if (laneIndex < 0 || laneIndex >= totalLanes)
                 return;
 
-            Transform slot = activeSlots[laneIndex];
+            // K02 / İ02: Tekil sayım garantisi: Koridor zaten imha edilmişse tekrar işleme
+            if (IsActiveSlotDestroyed(laneIndex))
+                return;
+
+            Transform slot = laneIndex < activeSlots.Count ? activeSlots[laneIndex] : null;
             _destroyedActiveSlotIndices.Add(laneIndex);
 
             if (slot != null)
@@ -663,24 +742,24 @@ namespace Game
                     }
                     else
                     {
-                        Destroy(tower.gameObject);
+                        SafeDestroy(tower.gameObject);
                     }
                 }
 
-                // Slot objesini kapatmak yerine görselini gizle ve etkileşimini kapat (Boyutlar bozulmaz!)
-                UnityEngine.UI.Image[] slotImages = slot.GetComponentsInChildren<UnityEngine.UI.Image>(true);
-                for (int i = 0; i < slotImages.Length; i++)
+                // Slot objesini kapatmak yerine sadece slotun kendi görselini gizle ve etkileşimini kapat (Boyutlar bozulmaz!)
+                UnityEngine.UI.Image slotImage = slot.GetComponent<UnityEngine.UI.Image>();
+                if (slotImage != null)
                 {
-                    slotImages[i].enabled = false;
+                    slotImage.enabled = false;
                 }
 
-                Collider2D[] slotColliders = slot.GetComponentsInChildren<Collider2D>(true);
-                for (int i = 0; i < slotColliders.Length; i++)
+                Collider2D slotCollider = slot.GetComponent<Collider2D>();
+                if (slotCollider != null)
                 {
-                    slotColliders[i].enabled = false;
+                    slotCollider.enabled = false;
                 }
 
-                Debug.LogWarning($"[{nameof(GameManager)}] Koridor {laneIndex} aktif slotu ({slot.name}) düşman tarafından imha edildi! Görsel gizlendi, diğer slot boyutları sabit tutuldu.");
+                Debug.LogWarning($"[{nameof(GameManager)}] Koridor {laneIndex} aktif slotu ({slot.name}) düşman tarafından imha edildi! Kaybedilen koridor sayısı: {LostLaneCount}/{totalLanes}");
             }
 
             // Düşman yolu (EnemyRoad) asla yok edilmez ve gizlenmez; konumu, genişliği ve hizası kesinlikle korunur.
@@ -705,6 +784,31 @@ namespace Game
             }
 
             OnActiveSlotDestroyed?.Invoke(laneIndex, slot);
+
+            // K02 / İ02: En az bir koridor ayaktayken savaş sürer. Altı koridorun tamamı kaybedildiğinde yenilgi tetiklenir.
+            if (_destroyedActiveSlotIndices.Count >= totalLanes)
+            {
+                TriggerDefeat();
+            }
+        }
+
+        /// <summary>
+        /// K02 / İ02: Altı koridorun tamamı kaybedildiğinde bölüm yenilgi akışını tek bir kez tetikler.
+        /// </summary>
+        public void TriggerDefeat()
+        {
+            if (_isDefeated)
+                return;
+
+            _isDefeated = true;
+            CurrentPhase = GamePhase.Defeat;
+            StopPreparationCoroutine();
+            StopAllSpawning();
+
+            Debug.LogWarning($"[{nameof(GameManager)}] BÖLÜM YENİLGİYLE BİTTİ! Tüm koridorlar ({LostLaneCount}/{TotalLanesCount}) imha edildi.");
+
+            OnDefeat?.Invoke(LostLaneCount);
+            OnPhaseChanged?.Invoke(CurrentPhase);
         }
 
         /// <summary>
@@ -856,6 +960,19 @@ namespace Game
             }
 
             return CreateEnemyAtLane(lane, enemyDataSO);
+        }
+
+        /// <summary>
+        /// Belirtilen yolda (veya koridorda) düşman oluşturur.
+        /// </summary>
+        public Enemy CreateEnemyAtRoad(Transform road, int laneIndex = 0, EnemyDataSO enemyDataSO = null)
+        {
+            if (road != null && enemyRoads != null && enemyRoads.Contains(road))
+            {
+                int roadLane = enemyRoads.IndexOf(road);
+                return CreateEnemyAtLane(roadLane, enemyDataSO);
+            }
+            return CreateEnemyAtLane(laneIndex, enemyDataSO);
         }
 
         /// <summary>
@@ -1110,9 +1227,9 @@ namespace Game
         }
         #endregion
 
-        #region GameplayData Auto-Spawn Entry Point
+        #region GameplayData Auto-Spawn Entry Point & Phase Management
         /// <summary>
-        /// GameplayData içerisindeki kule ve düşman listelerini sıralı olarak sahnede üretir.
+        /// K01 / İ01: GameplayData içerisindeki kuleleri hazırlık evresinde üretir ve ardından savaşı başlatır.
         /// </summary>
         public void SpawnFromGameplayData()
         {
@@ -1124,20 +1241,104 @@ namespace Game
 
             Debug.Log($"[{nameof(GameManager)}] Gameplay başlatılıyor: {gameplayData.GameplayId}");
 
-            // 1. Kuleleri anında ve sıralı olarak oluştur (TowerCount > 0 ise)
-            if (gameplayData.TowerCount > 0)
+            StartPreparationPhase();
+        }
+
+        /// <summary>
+        /// K01 / İ01: Savaş öncesi hazırlık evresini başlatır.
+        /// Kuleleri hazırlık ızgarasında oluşturur, düşman üretimini henüz başlatmaz.
+        /// </summary>
+        public void StartPreparationPhase()
+        {
+            StopPreparationCoroutine();
+            StopAllSpawning();
+
+            CurrentPhase = GamePhase.Preparation;
+            RemainingPreparationTime = preparationDuration;
+
+            Debug.Log($"[{nameof(GameManager)}] Hazırlık Evresi Başladı ({preparationDuration} saniye). Kuleler üretiliyor, düşmanlar bekletiliyor.");
+
+            // 1. Kuleleri hazırlığın başında oluştur (TowerCount > 0 ise)
+            if (gameplayData != null && gameplayData.TowerCount > 0)
             {
                 CreateAllTowersSequentially();
+            }
+            else if (towerPrefab != null && (gridSlots != null && gridSlots.Length > 0))
+            {
+                CreateTowerOnEmptySlot();
             }
             else
             {
                 Debug.Log($"[{nameof(GameManager)}] TowerCount 0 olduğu için kule oluşturulmadı.");
             }
 
+            OnPreparationStarted?.Invoke();
+            OnPhaseChanged?.Invoke(CurrentPhase);
+
+            if (autoStartCombatAfterPreparation && preparationDuration > 0f)
+            {
+                _preparationCoroutine = StartCoroutine(PreparationCountdownCoroutine());
+            }
+            else if (preparationDuration <= 0f)
+            {
+                StartCombatPhase();
+            }
+        }
+
+        private IEnumerator PreparationCountdownCoroutine()
+        {
+            while (RemainingPreparationTime > 0f)
+            {
+                OnPreparationTimerTick?.Invoke(RemainingPreparationTime);
+                yield return new WaitForSeconds(0.1f);
+                RemainingPreparationTime = Mathf.Max(0f, RemainingPreparationTime - 0.1f);
+            }
+
+            RemainingPreparationTime = 0f;
+            OnPreparationTimerTick?.Invoke(0f);
+            _preparationCoroutine = null;
+
+            Debug.Log($"[{nameof(GameManager)}] Hazırlık evresi süresi doldu! Savaş evresine geçiliyor.");
+            StartCombatPhase();
+        }
+
+        /// <summary>
+        /// Devam eden hazırlık geri sayımını durdurur.
+        /// </summary>
+        public void StopPreparationCoroutine()
+        {
+            if (_preparationCoroutine != null)
+            {
+                StopCoroutine(_preparationCoroutine);
+                _preparationCoroutine = null;
+            }
+        }
+
+        /// <summary>
+        /// K01 / İ01: Savaş evresini başlatır ve düşmanların sıralı üretimini tetikler.
+        /// Savaş sırasında kule taşıma ve birleştirme tam olarak desteklenir.
+        /// </summary>
+        public void StartCombatPhase()
+        {
+            if (CurrentPhase == GamePhase.Combat)
+                return;
+
+            StopPreparationCoroutine();
+            CurrentPhase = GamePhase.Combat;
+
+            Debug.Log($"[{nameof(GameManager)}] Savaş Evresi Başladı! Düşman üretimi tetikleniyor.");
+
+            OnCombatStarted?.Invoke();
+            OnPhaseChanged?.Invoke(CurrentPhase);
+
             // 2. Düşmanları dalga gecikmeleriyle sıralı olarak başlat (EnemyCount > 0 ise)
-            if (gameplayData.EnemyCount > 0)
+            if (gameplayData != null && gameplayData.EnemyCount > 0)
             {
                 StartSequentialEnemySpawn(useConfiguredDelays: true);
+            }
+            else if (enemyPrefab != null)
+            {
+                CreateEnemy();
             }
             else
             {
@@ -1550,18 +1751,35 @@ namespace Game
             }
 
             // Eski kuleleri sahneden ve factory listesinden temizle
-            Destroy(source.gameObject);
-            Destroy(target.gameObject);
+            SafeDestroy(source.gameObject);
+            SafeDestroy(target.gameObject);
 
             // Yeni üst seviye kuleyi hedef slot üzerinde oluştur
             Tower mergedTower = GameFactory.CreateTower(nextPrefab, nextDataSO, targetSlot);
             if (mergedTower != null)
             {
+                if (mergedTower.MovementController != null && targetSlot != null)
+                {
+                    mergedTower.MovementController.SetCurrentSlot(targetSlot, animate: false, snapImmediate: true);
+                }
+
                 OnTowerSpawned?.Invoke(mergedTower);
                 Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}) oluşturuldu!");
             }
 
             return mergedTower;
+        }
+        public static void SafeDestroy(GameObject obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying)
+            {
+                Destroy(obj);
+            }
+            else
+            {
+                DestroyImmediate(obj);
+            }
         }
         #endregion
     }

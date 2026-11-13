@@ -170,6 +170,12 @@ namespace Game
                 hpBarForeground = fgObj.GetComponent<Image>();
             }
 
+            if (_healthBarRoot != null)
+            {
+                _healthBarRoot.transform.SetAsLastSibling();
+                _healthBarRoot.SetActive(true);
+            }
+
             if (hpBarBackground != null && bgSprite != null)
             {
                 hpBarBackground.sprite = bgSprite;

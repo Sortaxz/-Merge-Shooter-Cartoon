@@ -20,6 +20,7 @@ namespace Game
     /// - DragLayer entegrasyonu: Sürükleme anında tüm UI'ların en üstünde çizilme garantisi
     /// </summary>
     [DisallowMultipleComponent]
+    [RequireComponent(typeof(CanvasGroup))]
     public class TowerMovementController : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler
     {
         [Header("Referanslar")]
@@ -78,6 +79,50 @@ namespace Game
         public bool IsSnapping => _isSnapping;
         #endregion
 
+        private RectTransform RectTransform
+        {
+            get
+            {
+                if (_rectTransform == null)
+                {
+                    _rectTransform = GetComponent<RectTransform>();
+                }
+                return _rectTransform;
+            }
+        }
+
+        private CanvasGroup CanvasGroup
+        {
+            get
+            {
+                if (_canvasGroup == null)
+                {
+                    _canvasGroup = GetComponent<CanvasGroup>();
+                    if (_canvasGroup == null)
+                    {
+                        _canvasGroup = gameObject.AddComponent<CanvasGroup>();
+                    }
+                }
+                return _canvasGroup;
+            }
+        }
+
+        private void SetRaycastsBlocked(bool blocked)
+        {
+            try
+            {
+                var cg = CanvasGroup;
+                if (cg != null)
+                {
+                    cg.blocksRaycasts = blocked;
+                }
+            }
+            catch
+            {
+                // EditMode veya test ortamında CanvasGroup eksikse güvenli şekilde yut
+            }
+        }
+
         private void Awake()
         {
             if (tower == null)
@@ -88,6 +133,7 @@ namespace Game
             _rectTransform = GetComponent<RectTransform>();
             _parentCanvas = GetComponentInParent<Canvas>();
 
+            // CanvasGroup referansını güvenle al
             _canvasGroup = GetComponent<CanvasGroup>();
             if (_canvasGroup == null)
             {
@@ -108,7 +154,7 @@ namespace Game
         {
             StopSnapAnimation();
             _isDragging = false;
-            if (_canvasGroup != null) _canvasGroup.blocksRaycasts = true;
+            SetRaycastsBlocked(true);
         }
 
         #region EventSystems Drag & Drop
@@ -128,7 +174,7 @@ namespace Game
             if (!_isDragging) return;
 
             Camera cam = GetEventCamera(eventData);
-            if (RectTransformUtility.ScreenPointToWorldPointInRectangle(_rectTransform, eventData.position, cam, out Vector3 worldPoint))
+            if (RectTransform != null && RectTransformUtility.ScreenPointToWorldPointInRectangle(RectTransform, eventData.position, cam, out Vector3 worldPoint))
             {
                 transform.position = worldPoint + _dragWorldOffset;
                 OnDragging?.Invoke(transform.position);
@@ -155,8 +201,7 @@ namespace Game
             _originalSlot = currentSlot;
 
             // 1. Raycast'lerin sürüklenen kulenin arkasındaki slotlara ve kulelere ulaşabilmesi için
-            if (_canvasGroup == null) _canvasGroup = GetComponent<CanvasGroup>() ?? gameObject.AddComponent<CanvasGroup>();
-            _canvasGroup.blocksRaycasts = false;
+            SetRaycastsBlocked(false);
 
             // 2. Fiziksel collider'ı sürükleme anında geçici kapat
             Collider2D col = GetComponent<Collider2D>();
@@ -169,16 +214,16 @@ namespace Game
 
             // 4. Boyut ve ölçeğin bozulmasını engelle
             transform.localScale = Vector3.one;
-            if (_rectTransform != null)
+            if (RectTransform != null)
             {
-                _rectTransform.sizeDelta = new Vector2(150f, 150f);
+                RectTransform.sizeDelta = new Vector2(150f, 150f);
             }
 
             // 5. İşaretçi yakalama ofseti (kulenin tutulan yerinden kaymasını önler)
             Vector2 pointerPos = eventData != null ? eventData.position : (Vector2)Input.mousePosition;
             Camera cam = GetEventCamera(eventData);
 
-            if (RectTransformUtility.ScreenPointToWorldPointInRectangle(_rectTransform, pointerPos, cam, out Vector3 worldPoint))
+            if (RectTransform != null && RectTransformUtility.ScreenPointToWorldPointInRectangle(RectTransform, pointerPos, cam, out Vector3 worldPoint))
             {
                 _dragWorldOffset = transform.position - worldPoint;
             }
@@ -213,7 +258,7 @@ namespace Game
             }
 
             // 2. Raycast ve fiziksel collider'ı yeniden aktif et
-            if (_canvasGroup != null) _canvasGroup.blocksRaycasts = true;
+            SetRaycastsBlocked(true);
             Collider2D col = GetComponent<Collider2D>();
             if (col != null) col.enabled = true;
 
@@ -545,6 +590,10 @@ namespace Game
                 rt.anchorMax = Vector2.one;
                 rt.sizeDelta = Vector2.zero;
                 rt.anchoredPosition = Vector2.zero;
+            }
+            if (!dl.gameObject.activeSelf)
+            {
+                dl.gameObject.SetActive(true);
             }
             dl.SetAsLastSibling();
             return dl;

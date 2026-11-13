@@ -19,6 +19,7 @@ GameObject:
   - component: {fileID: 1747765299559167440}
   - component: {fileID: 6239587425223896813}
   - component: {fileID: 210206521714166704}
+  - component: {fileID: 7253700715154255862}
   m_Layer: 0
   m_Name: Tower8_Prefab
   m_TagString: Untagged
@@ -280,6 +281,18 @@ MonoBehaviour:
   hpText: {fileID: 0}
   damageFlashColor: {r: 1, g: 0.35, b: 0.35, a: 1}
   flashDuration: 0.08
+--- !u!225 &7253700715154255862
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2049784649662755491}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &2049784649662755592
 GameObject:
   m_ObjectHideFlags: 0

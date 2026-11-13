@@ -111,6 +111,41 @@ namespace Game
             }
         }
 
+        private void OnEnable()
+        {
+            if (tower == null) tower = GetComponent<Tower>();
+            if (tower != null && tower.MovementController != null)
+            {
+                tower.MovementController.OnDragStarted += HandleDragStarted;
+                tower.MovementController.OnPlacedOnSlot += HandlePlacedOnSlot;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (tower != null && tower.MovementController != null)
+            {
+                tower.MovementController.OnDragStarted -= HandleDragStarted;
+                tower.MovementController.OnPlacedOnSlot -= HandlePlacedOnSlot;
+            }
+        }
+
+        private void HandleDragStarted(Tower t, Transform originSlot)
+        {
+            // K03 / İ03: Oyuncu kuleyi tuttuğunda kule yeni atış yapmayı ve hedeflemeyi derhal keser
+            _currentTarget = null;
+            if (beamEffect != null)
+            {
+                beamEffect.SetBeamVisible(false);
+            }
+        }
+
+        private void HandlePlacedOnSlot(Tower t, Transform newSlot)
+        {
+            // Yeni bir slota yerleştiğinde hedef tazelenir
+            _currentTarget = null;
+        }
+
         private void Start()
         {
             InitializeAmmo();
@@ -121,6 +156,10 @@ namespace Game
         {
             int count = Mathf.Max(MagazineCapacity, initialPoolSize);
             GameObject prefab = tower != null && tower.Data != null ? tower.Data.ProjectilePrefab : null;
+            if (prefab == null)
+            {
+                prefab = Resources.Load<GameObject>("Prefabs/Bullets/Bullet_Prefab");
+            }
             for (int i = 0; i < count; i++)
             {
                 Projectile p = GetPooledBullet(prefab, transform);
@@ -129,6 +168,7 @@ namespace Game
                     p.ReturnToPool();
                 }
             }
+            _currentAmmo = MagazineCapacity;
         }
 
         private void Update()
@@ -138,6 +178,13 @@ namespace Game
 
             // Kule ölü ise işlem yapma
             if (tower.HealthController != null && tower.HealthController.IsDead)
+            {
+                if (beamEffect != null) beamEffect.SetBeamVisible(false);
+                return;
+            }
+
+            // K01 / İ01: Savaş evresinde değilse (örneğin Hazırlık Evresinde veya Yenilgide) kule ateş etmez ve ışın kapalı kalır
+            if (GameManager.Instance != null && GameManager.Instance.CurrentPhase != GamePhase.Combat)
             {
                 if (beamEffect != null) beamEffect.SetBeamVisible(false);
                 return;
@@ -555,6 +602,22 @@ namespace Game
             if (proj != null && !_bulletPool.Contains(proj))
             {
                 _bulletPool.Enqueue(proj);
+            }
+
+            // Kural: Mermi havuza ve şarjöre geri döndüğünde, şarjör kapasitesini yenile
+            if (_currentAmmo < MagazineCapacity)
+            {
+                _currentAmmo++;
+                if (_isReloading && _currentAmmo >= MagazineCapacity)
+                {
+                    _isReloading = false;
+                    if (_reloadCoroutine != null)
+                    {
+                        StopCoroutine(_reloadCoroutine);
+                        _reloadCoroutine = null;
+                    }
+                    OnReloadCompleted?.Invoke(_currentAmmo);
+                }
             }
         }
 

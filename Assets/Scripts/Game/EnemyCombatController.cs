@@ -91,6 +91,10 @@ namespace Game
             {
                 enemy.HealthController.OnDeath += HandleEnemyDeath;
             }
+            if (enemy != null && enemy.MovementController != null)
+            {
+                enemy.MovementController.OnReachedTarget += HandleLaneDefenseEngagement;
+            }
         }
 
         private void OnDisable()
@@ -98,6 +102,10 @@ namespace Game
             if (enemy != null && enemy.HealthController != null)
             {
                 enemy.HealthController.OnDeath -= HandleEnemyDeath;
+            }
+            if (enemy != null && enemy.MovementController != null)
+            {
+                enemy.MovementController.OnReachedTarget -= HandleLaneDefenseEngagement;
             }
             StopAllCoroutines();
             _isReloading = false;
@@ -202,6 +210,7 @@ namespace Game
                     p.ReturnToPool();
                 }
             }
+            _currentAmmo = MagazineCapacity;
         }
 
         /// <summary>
@@ -266,24 +275,30 @@ namespace Game
 
         private void UpdateTargetTower()
         {
-            // Mevcut hedef öldüyse veya menzil dışına çıktıysa hedefi temizle
-            if (_currentTargetTower != null)
+            int lane = _laneIndex >= 0 ? _laneIndex : (enemy != null ? enemy.LaneIndex : -1);
+            if (lane < 0)
             {
-                if (!_currentTargetTower.gameObject.activeInHierarchy || 
-                    (_currentTargetTower.HealthController != null && _currentTargetTower.HealthController.IsDead) ||
-                    !IsTargetInRange(_currentTargetTower))
-                {
-                    SetTargetTower(null);
-                }
+                SetTargetTower(null);
+                return;
             }
 
-            if (_currentTargetTower == null)
+            // Kural: Active slot içerisinde canlı kule bulunmuyorsa düşman hedef alamaz ve ateş ederek ilerleyemez
+            Tower towerInActiveSlot = GameManager.Instance != null ? GameManager.Instance.GetTowerAtActiveSlot(lane) : null;
+            if (towerInActiveSlot == null || !towerInActiveSlot.gameObject.activeInHierarchy || 
+                (towerInActiveSlot.HealthController != null && towerInActiveSlot.HealthController.IsDead))
             {
-                Tower closest = FindClosestTower();
-                if (closest != null)
-                {
-                    SetTargetTower(closest);
-                }
+                SetTargetTower(null);
+                return;
+            }
+
+            // Active slottaki kule menzil içindeyse hedef olarak ata
+            if (IsTargetInRange(towerInActiveSlot))
+            {
+                SetTargetTower(towerInActiveSlot);
+            }
+            else
+            {
+                SetTargetTower(null);
             }
         }
 
@@ -299,34 +314,29 @@ namespace Game
         private bool IsTargetInRange(Tower tower)
         {
             if (tower == null) return false;
+
+            // Kule aktif savaş slotunda değilse hedef alınamaz
+            if (tower.CombatController != null && !tower.CombatController.IsInActiveCombatSlot())
+                return false;
+
             float dist = Vector2.Distance(transform.position, tower.transform.position);
             return dist <= AttackRange;
         }
 
         public Tower FindClosestTower()
         {
-            Collider2D[] hits = Physics2D.OverlapCircleAll(transform.position, AttackRange, towerLayer);
-            Tower closest = null;
-            float minDistance = float.MaxValue;
+            int lane = _laneIndex >= 0 ? _laneIndex : (enemy != null ? enemy.LaneIndex : -1);
+            if (lane < 0) return null;
 
-            for (int i = 0; i < hits.Length; i++)
+            Tower towerInActiveSlot = GameManager.Instance != null ? GameManager.Instance.GetTowerAtActiveSlot(lane) : null;
+            if (towerInActiveSlot != null && towerInActiveSlot.gameObject.activeInHierarchy &&
+                (towerInActiveSlot.HealthController == null || !towerInActiveSlot.HealthController.IsDead) &&
+                IsTargetInRange(towerInActiveSlot))
             {
-                Tower t = hits[i].GetComponentInParent<Tower>() ?? hits[i].GetComponent<Tower>();
-                if (t != null && t.gameObject.activeInHierarchy)
-                {
-                    if (t.HealthController != null && t.HealthController.IsDead)
-                        continue;
-
-                    float dist = Vector2.Distance(transform.position, t.transform.position);
-                    if (dist < minDistance)
-                    {
-                        minDistance = dist;
-                        closest = t;
-                    }
-                }
+                return towerInActiveSlot;
             }
 
-            return closest;
+            return null;
         }
 
         private void TryAttack()
@@ -395,6 +405,22 @@ namespace Game
             if (proj != null && !_enemyBulletPool.Contains(proj))
             {
                 _enemyBulletPool.Enqueue(proj);
+            }
+
+            // Kural: Mermi havuza ve şarjöre geri döndüğünde, şarjör kapasitesini yenile
+            if (_currentAmmo < MagazineCapacity)
+            {
+                _currentAmmo++;
+                if (_isReloading && _currentAmmo >= MagazineCapacity)
+                {
+                    _isReloading = false;
+                    if (_reloadCoroutine != null)
+                    {
+                        StopCoroutine(_reloadCoroutine);
+                        _reloadCoroutine = null;
+                    }
+                    OnReloadCompleted?.Invoke();
+                }
             }
         }
 

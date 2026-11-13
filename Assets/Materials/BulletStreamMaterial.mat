@@ -31,10 +31,10 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _ScrollSpeed: 10
+    - _ScrollSpeed: 11.5
     - _Tiling: 14.666667
     - _UvOffset: 0
     m_Colors:
-    - _Color: {r: 0.15, g: 0.75, b: 1, a: 1}
+    - _Color: {r: 1, g: 0.85, b: 0.15, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
