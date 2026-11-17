@@ -49,6 +49,13 @@ namespace Game.Data
         [Tooltip("Düşman öldüğünde bölüme veya oyuncunun profiline yazılacak skor puanı.")]
         [SerializeField] private int scoreReward = 50;
 
+        [Tooltip("Düşman öldüğünde elmas düşme şansı (%0 - %100). Örn: %2.5 şans.")]
+        [Range(0f, 100f)]
+        [SerializeField] private float gemDropChance = 2.5f;
+
+        [Tooltip("Şans tuttuğunda oyuncuya verilecek elmas (gem) miktarı.")]
+        [SerializeField] private int gemReward = 1;
+
         #region Properties
         /// <summary>
         /// Düşman yaratığın ekranda görünecek adını temsil eder (BaseData.EntityName ile senkronize).
@@ -117,6 +124,18 @@ namespace Game.Data
         {
             get => scoreReward;
             set => scoreReward = value;
+        }
+
+        public float GemDropChance
+        {
+            get => gemDropChance;
+            set => gemDropChance = Mathf.Clamp(value, 0f, 100f);
+        }
+
+        public int GemReward
+        {
+            get => gemReward;
+            set => gemReward = Mathf.Max(0, value);
         }
         #endregion
 

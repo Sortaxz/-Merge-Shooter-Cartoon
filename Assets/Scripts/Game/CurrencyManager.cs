@@ -1,0 +1,194 @@
+using System;
+using UnityEngine;
+using SaveSystem;
+using SaveSystem.Models;
+
+namespace Game
+{
+    /// <summary>
+    /// Oyuncunun Altın (Gold/Currency) ve Elmas (Gems) varlıklarını yöneten merkezi sınıf.
+    /// SaveManager ile senkronize çalışır, eventler yayınlar ve harcama/kazanma kontrolleri sağlar.
+    /// </summary>
+    public class CurrencyManager : MonoBehaviour
+    {
+        public static CurrencyManager Instance { get; private set; }
+
+        [Header("Başlangıç / Test Değerleri")]
+        [Tooltip("Save dosyası yoksa veya editör testlerinde kullanılacak varsayılan altın miktarı.")]
+        [SerializeField] private int initialGold = 100;
+        [Tooltip("Save dosyası yoksa veya editör testlerinde kullanılacak varsayılan elmas miktarı.")]
+        [SerializeField] private int initialGems = 10;
+
+        [Header("Çalışma Zamanı Bakiyesi")]
+        [SerializeField] private int currentGold;
+        [SerializeField] private int currentGems;
+
+        #region Events
+        /// <summary>
+        /// Altın miktarı değiştiğinde tetiklenir: (int yeniMiktar, int fark/delta).
+        /// </summary>
+        public static event Action<int, int> OnGoldChanged;
+
+        /// <summary>
+        /// Elmas miktarı değiştiğinde tetiklenir: (int yeniMiktar, int fark/delta).
+        /// </summary>
+        public static event Action<int, int> OnGemsChanged;
+        #endregion
+
+        public int CurrentGold => currentGold;
+        public int CurrentGems => currentGems;
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+            Instance = this;
+
+            LoadCurrencies();
+        }
+
+        private void Start()
+        {
+            // İlk açılışta UI'ların güncellenebilmesi için bildirim yayınla
+            NotifyCurrencies();
+        }
+
+        /// <summary>
+        /// SaveManager üzerinden veya yerel kayıttan para birimlerini yükler.
+        /// </summary>
+        public void LoadCurrencies()
+        {
+            if (SaveManager.Instance != null && SaveManager.Instance.CurrentPlayerData != null)
+            {
+                currentGold = SaveManager.Instance.CurrentPlayerData.Currency;
+                currentGems = SaveManager.Instance.CurrentPlayerData.Gems;
+            }
+            else
+            {
+                // Fallback / Yerel PlayerPrefs
+                currentGold = PlayerPrefs.GetInt("Player_Gold", initialGold);
+                currentGems = PlayerPrefs.GetInt("Player_Gems", initialGems);
+            }
+        }
+
+        /// <summary>
+        /// Mevcut bakiyeyi SaveManager ve PlayerPrefs'e kaydeder.
+        /// </summary>
+        public void SyncToSaveSystem(bool triggerAutoSave = false)
+        {
+            if (SaveManager.Instance != null && SaveManager.Instance.CurrentPlayerData != null)
+            {
+                SaveManager.Instance.CurrentPlayerData.Currency = currentGold;
+                SaveManager.Instance.CurrentPlayerData.Gems = currentGems;
+
+                if (triggerAutoSave)
+                {
+                    _ = SaveManager.Instance.SaveGameAsync();
+                }
+            }
+
+            PlayerPrefs.SetInt("Player_Gold", currentGold);
+            PlayerPrefs.SetInt("Player_Gems", currentGems);
+            PlayerPrefs.Save();
+        }
+
+        #region Altın (Gold) İşlemleri
+        /// <summary>
+        /// Kasaya altın ekler.
+        /// </summary>
+        public void AddGold(int amount, bool saveImmediately = false)
+        {
+            if (amount <= 0) return;
+
+            currentGold += amount;
+            Debug.Log($"[{nameof(CurrencyManager)}] +{amount} Altın eklendi! Toplam Altın: {currentGold}");
+
+            SyncToSaveSystem(saveImmediately);
+            OnGoldChanged?.Invoke(currentGold, amount);
+        }
+
+        /// <summary>
+        /// Yeterli altın olup olmadığını kontrol eder.
+        /// </summary>
+        public bool HasEnoughGold(int amount)
+        {
+            return currentGold >= amount;
+        }
+
+        /// <summary>
+        /// Kasadan altın harcar. Yetersiz bakiye durumunda işlem yapmaz ve false döner.
+        /// </summary>
+        public bool SpendGold(int amount, bool saveImmediately = true)
+        {
+            if (amount <= 0) return true;
+
+            if (!HasEnoughGold(amount))
+            {
+                Debug.LogWarning($"[{nameof(CurrencyManager)}] Yetersiz Altın! İstenen: {amount}, Mevcut: {currentGold}");
+                return false;
+            }
+
+            currentGold -= amount;
+            Debug.Log($"[{nameof(CurrencyManager)}] -{amount} Altın harcandı! Kalan Altın: {currentGold}");
+
+            SyncToSaveSystem(saveImmediately);
+            OnGoldChanged?.Invoke(currentGold, -amount);
+            return true;
+        }
+        #endregion
+
+        #region Elmas (Gems) İşlemleri
+        /// <summary>
+        /// Kasaya elmas ekler.
+        /// </summary>
+        public void AddGems(int amount, bool saveImmediately = false)
+        {
+            if (amount <= 0) return;
+
+            currentGems += amount;
+            Debug.Log($"[{nameof(CurrencyManager)}] +{amount} ELMAS EKLENDİ! Toplam Elmas: {currentGems}");
+
+            SyncToSaveSystem(saveImmediately);
+            OnGemsChanged?.Invoke(currentGems, amount);
+        }
+
+        /// <summary>
+        /// Yeterli elmas olup olmadığını kontrol eder.
+        /// </summary>
+        public bool HasEnoughGems(int amount)
+        {
+            return currentGems >= amount;
+        }
+
+        /// <summary>
+        /// Kasadan elmas harcar. Yetersiz bakiye durumunda işlem yapmaz ve false döner.
+        /// </summary>
+        public bool SpendGems(int amount, bool saveImmediately = true)
+        {
+            if (amount <= 0) return true;
+
+            if (!HasEnoughGems(amount))
+            {
+                Debug.LogWarning($"[{nameof(CurrencyManager)}] Yetersiz Elmas! İstenen: {amount}, Mevcut: {currentGems}");
+                return false;
+            }
+
+            currentGems -= amount;
+            Debug.Log($"[{nameof(CurrencyManager)}] -{amount} Elmas harcandı! Kalan Elmas: {currentGems}");
+
+            SyncToSaveSystem(saveImmediately);
+            OnGemsChanged?.Invoke(currentGems, -amount);
+            return true;
+        }
+        #endregion
+
+        public void NotifyCurrencies()
+        {
+            OnGoldChanged?.Invoke(currentGold, 0);
+            OnGemsChanged?.Invoke(currentGems, 0);
+        }
+    }
+}

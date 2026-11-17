@@ -24,6 +24,15 @@ namespace Game.Data
         [Min(0)]
         [SerializeField] private int enemyCount = 10;
 
+        [Tooltip("Bu seviyedeki toplam düşman dalgası sayısı (Wave Count). Düşmanlar bu dalgalara dengeli dağıtılarak hücum eder.")]
+        [Min(1)]
+        [SerializeField] private int waveCount = 4;
+
+        [Header("Level Süresi & Zaman Limiti (Time Limit)")]
+        [Tooltip("Bu seviyeyi tamamlamak için verilen toplam savaş süresi (Saniye). Süre biterse ve düşmanlar yaşıyorsa yenilgi tetiklenir.")]
+        [Min(10f)]
+        [SerializeField] private float timeLimit = 60f;
+
         [Header("Default Tower Settings")]
         [Tooltip("Varsayılan kule prefabı.")]
         [SerializeField] private GameObject defaultTowerPrefab;
@@ -76,6 +85,21 @@ namespace Game.Data
         {
             get => Mathf.Max(0, enemyCount);
             set => enemyCount = Mathf.Max(0, value);
+        }
+
+        /// <summary>
+        /// Bu seviyedeki toplam düşman dalgası sayısı (Wave Count).
+        /// </summary>
+        public int WaveCount
+        {
+            get => Mathf.Max(1, waveCount);
+            set => waveCount = Mathf.Max(1, value);
+        }
+
+        public float TimeLimit
+        {
+            get => timeLimit > 0f ? timeLimit : 60f;
+            set => timeLimit = Mathf.Max(10f, value);
         }
 
         public GameObject DefaultTowerPrefab

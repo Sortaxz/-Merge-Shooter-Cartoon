@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_06_Shadow_Infiltration
   towerCount: 6
-  enemyCount: 14
+  enemyCount: 24
+  waveCount: 5
+  timeLimit: 65
   defaultTowerPrefab: {fileID: 4789195546847896180, guid: 48bfcf4c9ab1140348feb63857572c23, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 185f0fdb8f266444bbd0b0edc4a4a914, type: 2}
   defaultEnemyPrefab: {fileID: 1082934683870436695, guid: 1da725b17f64744f1961f304b7263256, type: 3}

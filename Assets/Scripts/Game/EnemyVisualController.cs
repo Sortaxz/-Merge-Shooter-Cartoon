@@ -35,9 +35,17 @@ namespace Game
         [SerializeField] private float deathAnimFps = 25f;
         [SerializeField] private Sprite[] deathFrames;
 
+        [Header("Dissolve & Yanan Kenar Efekti")]
+        [SerializeField] private bool useDissolveEffect = true;
+        [SerializeField] private float dissolveDuration = 0.5f;
+        [SerializeField] private Material dissolveMaterial;
+
         private Coroutine _flashCoroutine;
         private Coroutine _deathCoroutine;
+        private Coroutine _dissolveCoroutine;
         private Color _originalColor = Color.white;
+        private Material _originalMaterial;
+        private Material _instanceDissolveMat;
         private GameObject _healthBarRoot;
         private Image _fxRenderer;
 
@@ -59,6 +67,7 @@ namespace Game
             if (enemyImage != null)
             {
                 _originalColor = enemyImage.color;
+                _originalMaterial = enemyImage.material;
             }
 
             LoadDeathFramesIfNeeded();
@@ -81,6 +90,10 @@ namespace Game
             if (enemyImage != null)
             {
                 _originalColor = enemyImage.color;
+                if (_originalMaterial != null)
+                {
+                    enemyImage.material = _originalMaterial;
+                }
                 enemyImage.enabled = true;
             }
             if (enemyCollider != null)
@@ -343,12 +356,24 @@ namespace Game
 
         private IEnumerator DeathAnimationCoroutine()
         {
-            // 1. Collider ve normal görseli kapat
+            // 1. Collider ve can barını kapat
             if (enemyCollider != null) enemyCollider.enabled = false;
             if (_healthBarRoot != null) _healthBarRoot.SetActive(false);
-            if (enemyImage != null) enemyImage.enabled = false;
 
-            // 2. Ölüm animasyonu için FX objesi oluştur
+            // 2. Ödül parçacıklarını ve uçuş efektini tetikle
+            if (RewardVFXManager.Instance != null && enemy != null)
+            {
+                RewardVFXManager.Instance.SpawnLootFromEnemy(enemy);
+            }
+
+            // 3. Dissolve Shader Efekti Başlat
+            if (useDissolveEffect && enemyImage != null && enemyImage.gameObject.activeInHierarchy)
+            {
+                if (_dissolveCoroutine != null) StopCoroutine(_dissolveCoroutine);
+                _dissolveCoroutine = StartCoroutine(DissolveEffectCoroutine());
+            }
+
+            // 4. Ölüm animasyonu (Flipbook FX) oynat
             if (deathFrames != null && deathFrames.Length > 0)
             {
                 GameObject fxObj = new GameObject("DeathFX", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
@@ -374,15 +399,76 @@ namespace Game
                     Destroy(fxObj);
                 }
             }
+            else
+            {
+                // Flipbook yoksa dissolve süresi kadar bekle
+                yield return new WaitForSeconds(dissolveDuration);
+            }
+
+            if (_dissolveCoroutine != null)
+            {
+                yield return _dissolveCoroutine;
+            }
 
             FinishDeath();
         }
 
+        private IEnumerator DissolveEffectCoroutine()
+        {
+            if (enemyImage == null) yield break;
+
+            if (_instanceDissolveMat == null)
+            {
+                if (dissolveMaterial != null)
+                {
+                    _instanceDissolveMat = new Material(dissolveMaterial);
+                }
+                else
+                {
+                    Shader s = Shader.Find("Custom/EnemyDissolve");
+                    if (s != null)
+                    {
+                        _instanceDissolveMat = new Material(s);
+                    }
+                }
+            }
+
+            if (_instanceDissolveMat != null)
+            {
+                enemyImage.material = _instanceDissolveMat;
+                float elapsed = 0f;
+                float duration = Mathf.Max(0.1f, dissolveDuration);
+
+                while (elapsed < duration)
+                {
+                    elapsed += Time.deltaTime;
+                    float progress = Mathf.Clamp01(elapsed / duration);
+                    _instanceDissolveMat.SetFloat("_DissolveAmount", progress);
+                    yield return null;
+                }
+                _instanceDissolveMat.SetFloat("_DissolveAmount", 1f);
+            }
+
+            if (enemyImage != null)
+            {
+                enemyImage.enabled = false;
+            }
+        }
+
         private void FinishDeath()
         {
-            // Ödül dağıtımı
+            // Ödül dağıtımı (Fallback: RewardVFXManager sahnede yoksa ödülü doğrudan kasaya aktar)
             if (enemy != null && enemy.Data != null)
             {
+                if (RewardVFXManager.Instance == null && CurrencyManager.Instance != null)
+                {
+                    CurrencyManager.Instance.AddGold(enemy.Data.GoldReward);
+                    if (enemy.Data.GemDropChance > 0f && UnityEngine.Random.Range(0f, 100f) <= enemy.Data.GemDropChance)
+                    {
+                        CurrencyManager.Instance.AddGems(enemy.Data.GemReward);
+                    }
+                }
+
                 Debug.Log($"[{nameof(EnemyVisualController)}] {enemy.Data.EnemyName} öldü! Kazanılan Ödül: +{enemy.Data.GoldReward} Altın, +{enemy.Data.ScoreReward} Skor.");
             }
 

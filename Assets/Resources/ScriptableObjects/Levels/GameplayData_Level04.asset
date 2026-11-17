@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_04_Shielded_Advance
   towerCount: 5
-  enemyCount: 10
+  enemyCount: 20
+  waveCount: 5
+  timeLimit: 60
   defaultTowerPrefab: {fileID: 5217012887295852529, guid: 7933f731b712a4dcb975b5560a73fac7, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 56bb0fc490c2549009b6ec02820a4ec8, type: 2}
   defaultEnemyPrefab: {fileID: 4022264194776235125, guid: 90472cc12eaac480aa6a858873cfcbd4, type: 3}

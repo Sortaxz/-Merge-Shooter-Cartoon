@@ -21,6 +21,11 @@ namespace Game.Data
         /// </summary>
         int EnemyCount { get; set; }
 
+        /// <summary>
+        /// Seviyedeki toplam düşman dalgası sayısı (Wave Count).
+        /// </summary>
+        int WaveCount { get; set; }
+
         GameObject DefaultTowerPrefab { get; }
         TowerDataSO DefaultTowerDataSO { get; }
 

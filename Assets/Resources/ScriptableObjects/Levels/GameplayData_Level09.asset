@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_09_Ogre_Dominance
   towerCount: 8
-  enemyCount: 20
+  enemyCount: 30
+  waveCount: 6
+  timeLimit: 80
   defaultTowerPrefab: {fileID: 8605663184621961724, guid: e9851bcb8a1bb4a599c4842febacd0b3, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 73230170a093241c5a18ebd1c663eda4, type: 2}
   defaultEnemyPrefab: {fileID: 5527412627758744945, guid: de23c17cd76884c519ffc23aa2792e60, type: 3}

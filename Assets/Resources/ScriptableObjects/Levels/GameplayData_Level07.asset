@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_07_Golem_Siege
   towerCount: 7
-  enemyCount: 16
+  enemyCount: 26
+  waveCount: 5
+  timeLimit: 70
   defaultTowerPrefab: {fileID: 4789195546847896180, guid: 48bfcf4c9ab1140348feb63857572c23, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 185f0fdb8f266444bbd0b0edc4a4a914, type: 2}
   defaultEnemyPrefab: {fileID: 6623771646986432606, guid: 6d40bc4e1c6664f78b2bdb4c30c8c1cf, type: 3}

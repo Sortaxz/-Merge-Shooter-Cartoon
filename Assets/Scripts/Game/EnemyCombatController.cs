@@ -20,6 +20,12 @@ namespace Game
         [Header("Hedefleme & Katman")]
         [SerializeField] private LayerMask towerLayer = ~0;
 
+        [Header("Saldırı Menzili Ayarları")]
+        [Tooltip("EnemyData.attackRange değerini Canvas/Ekran piksel ölçeğine dönüştüren çarpan.")]
+        [SerializeField] private float rangeScaleMultiplier = 250f;
+        [Tooltip("Minimum saldırı menzili (Piksel cinsinden).")]
+        [SerializeField] private float minAttackRange = 350f;
+
         #region Events
         /// <summary>
         /// Düşman bir kuleye saldırdığında tetiklenir: (Tower target, float damage).
@@ -67,7 +73,9 @@ namespace Game
         public bool IsStunned => _isStunned;
         public int LaneIndex => _laneIndex;
         public float Damage => enemy != null && enemy.Data != null ? enemy.Data.Damage : 5f;
-        public float AttackRange => enemy != null && enemy.Data != null ? Mathf.Max(50f, enemy.Data.AttackRange * 50f) : 100f;
+        public float RangeScaleMultiplier { get => rangeScaleMultiplier; set => rangeScaleMultiplier = value; }
+        public float MinAttackRange { get => minAttackRange; set => minAttackRange = value; }
+        public float AttackRange => enemy != null && enemy.Data != null ? Mathf.Max(minAttackRange, enemy.Data.AttackRange * rangeScaleMultiplier) : minAttackRange;
         public float FireRate => enemy != null && enemy.Data != null ? Mathf.Max(0.1f, enemy.Data.FireRate) : 1f;
         public int MagazineCapacity => enemy != null && enemy.Data != null ? Mathf.Max(1, enemy.Data.MagazineCapacity) : 5;
         public float ReloadDuration => enemy != null && enemy.Data != null ? Mathf.Max(0.1f, enemy.Data.ReloadDuration) : 2f;
@@ -132,8 +140,8 @@ namespace Game
             if (_isStunned)
                 return;
 
-            // Düşman EnemyRoads sonuna vardığında veya hedef menziline girdiğinde savunma hattına saldırır
-            bool isAtEndOfRoad = enemy != null && enemy.MovementController != null && !enemy.MovementController.IsMoving;
+            // Düşman EnemyRoads sonuna gerçekten vardığında savunma hattına saldırır
+            bool isAtEndOfRoad = enemy != null && enemy.MovementController != null && enemy.MovementController.HasReachedEndOfRoad;
 
             if (isAtEndOfRoad)
             {
@@ -223,6 +231,9 @@ namespace Game
             if (enemy != null && enemy.HealthController != null && enemy.HealthController.IsDead)
                 return;
 
+            if (enemy == null || enemy.MovementController == null || !enemy.MovementController.HasReachedEndOfRoad)
+                return;
+
             int lane = _laneIndex >= 0 ? _laneIndex : (enemy != null ? enemy.LaneIndex : -1);
             if (lane < 0) return;
 
@@ -232,14 +243,28 @@ namespace Game
                 (towerInLane.HealthController == null || !towerInLane.HealthController.IsDead))
             {
                 SetTargetTower(towerInLane);
-                TryAttackTower(towerInLane, lane);
+                if (!_isReloading)
+                {
+                    TryAttack();
+                }
                 return;
             }
 
-            // 2. Kule yoksa veya kule öldüyse, o hizadaki ActiveSlot'u DİREKT pasif et (beklemeden hemen kapat)
+            // 2. Kule yoksa veya kule öldüyse, o hizadaki ActiveSlot'u kapat
+            // GÜVENLİK: Düşman gerçekten yolun sonuna ulaşmış olmalı (Yolun tepesindeyken slot asla kapatılamaz)
             SetTargetTower(null);
             if (GameManager.Instance != null && !GameManager.Instance.IsActiveSlotDestroyed(lane))
             {
+                // Düşmanın konumu yolun alt sınırında mı doğrula
+                if (enemy.transform is RectTransform enemyRt && enemy.MovementController.RoadTransform is RectTransform roadRt)
+                {
+                    if (roadRt.rect.height > 50f && enemyRt.anchoredPosition.y > (roadRt.rect.yMin + 150f))
+                    {
+                        // Düşman henüz yolun dibine inmemiş, ActiveSlot'u kapatma!
+                        return;
+                    }
+                }
+
                 Transform slot = GameManager.Instance.GetActiveSlot(lane);
                 GameManager.Instance.DestroyActiveSlot(lane);
                 OnActiveSlotDestroyed?.Invoke(lane, slot);
@@ -259,18 +284,11 @@ namespace Game
                 return;
             }
 
-            float attackInterval = 1f / FireRate;
-            if (Time.time - _lastAttackTime < attackInterval)
-                return;
-
-            _lastAttackTime = Time.time;
-            float damageToDeal = Damage;
-
-            // Görünür düşman saldırı nesnesi (EnemyProjectile) fırlat
-            SpawnEnemyProjectile(targetTower, lane, damageToDeal);
-
-            OnAttack?.Invoke(targetTower, damageToDeal);
-            Debug.Log($"[{nameof(EnemyCombatController)}] {gameObject.name} Lane {lane} kulesine saldırı mermisi ateşledi! Hasar: {damageToDeal}.");
+            SetTargetTower(targetTower);
+            if (!_isReloading)
+            {
+                TryAttack();
+            }
         }
 
         private void UpdateTargetTower()
@@ -311,6 +329,22 @@ namespace Game
             }
         }
 
+        public float GetDistanceToTower(Tower tower)
+        {
+            if (tower == null) return float.MaxValue;
+
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+            {
+                Camera cam = canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                Vector2 screenEnemy = RectTransformUtility.WorldToScreenPoint(cam, transform.position);
+                Vector2 screenTower = RectTransformUtility.WorldToScreenPoint(cam, tower.transform.position);
+                return Vector2.Distance(screenEnemy, screenTower);
+            }
+
+            return Vector2.Distance(transform.position, tower.transform.position);
+        }
+
         private bool IsTargetInRange(Tower tower)
         {
             if (tower == null) return false;
@@ -319,7 +353,7 @@ namespace Game
             if (tower.CombatController != null && !tower.CombatController.IsInActiveCombatSlot())
                 return false;
 
-            float dist = Vector2.Distance(transform.position, tower.transform.position);
+            float dist = GetDistanceToTower(tower);
             return dist <= AttackRange;
         }
 
@@ -573,8 +607,14 @@ namespace Game
 
                 // Düşmanın namlu/gövde alt hizasından fırlat
                 RectTransform enemyRect = GetComponent<RectTransform>();
-                Vector2 startPos = enemyRect != null ? enemyRect.anchoredPosition + new Vector2(0f, -30f) : Vector2.zero;
-                rt.anchoredPosition = startPos;
+                if (parent == transform.parent && enemyRect != null)
+                {
+                    rt.anchoredPosition = enemyRect.anchoredPosition + new Vector2(0f, -30f);
+                }
+                else
+                {
+                    rt.position = transform.position + new Vector3(0f, -0.3f, 0f);
+                }
             }
 
             projObj.SetActive(true);

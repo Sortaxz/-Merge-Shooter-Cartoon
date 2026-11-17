@@ -16,7 +16,8 @@ namespace SaveSystem
         private ISaveSystem _saveSystem;
         private ITimeProvider _timeProvider;
 
-        public PlayerData CurrentPlayerData { get; private set; }
+        public PlayerData CurrentPlayerData { get; private set; } = new PlayerData();
+        private bool _isLoaded = false;
 
         // NOT: Canlıya (Production) alırken bu key'leri daha güvenli bir şekilde saklayabilirsin
         private const string ENCRYPTION_KEY = "MySuperSecretKeyForSaveFile12345";
@@ -69,7 +70,28 @@ namespace SaveSystem
         public async Task LoadGameAsync()
         {
             Debug.Log("[SaveManager] Oyun yükleniyor...");
-            CurrentPlayerData = await _saveSystem.LoadAsync<PlayerData>();
+            try
+            {
+                if (_saveSystem != null)
+                {
+                    PlayerData loadedData = await _saveSystem.LoadAsync<PlayerData>();
+                    if (loadedData != null)
+                    {
+                        CurrentPlayerData = loadedData;
+                    }
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[SaveManager] Yükleme sırasında hata veya dosya bulunamadı: {ex.Message}");
+            }
+
+            if (CurrentPlayerData == null)
+            {
+                CurrentPlayerData = new PlayerData();
+            }
+
+            _isLoaded = true;
             Debug.Log($"[SaveManager] Yükleme Başarılı! Currency: {CurrentPlayerData.Currency}");
             
             if (CurrentPlayerData.LastExitTime != System.DateTime.MinValue)
@@ -80,8 +102,29 @@ namespace SaveSystem
 
         public async Task SaveGameAsync()
         {
+            if (!_isLoaded || CurrentPlayerData == null || _saveSystem == null)
+            {
+                Debug.LogWarning("[SaveManager] Veriler henüz yüklenmediği için kayıt işlemi atlandı.");
+                return;
+            }
+
             Debug.Log("[SaveManager] Oyun kaydediliyor...");
-            CurrentPlayerData.LastExitTime = await _timeProvider.GetCurrentUtcTimeAsync();
+            if (_timeProvider != null)
+            {
+                try
+                {
+                    CurrentPlayerData.LastExitTime = await _timeProvider.GetCurrentUtcTimeAsync();
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[SaveManager] Zaman sağlayıcısından saat alınamadı, yerel UTC kullanılıyor: {ex.Message}");
+                    CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
+                }
+            }
+            else
+            {
+                CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
+            }
 
             bool success = await _saveSystem.SaveAsync(CurrentPlayerData);
             

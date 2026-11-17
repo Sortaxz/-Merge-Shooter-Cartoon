@@ -60,6 +60,7 @@ namespace Game
         #region Properties
         public Enemy Enemy => enemy;
         public bool IsMoving => _isMoving;
+        public bool HasReachedEndOfRoad { get; private set; } = false;
         public bool IsStunned => _isStunned;
         public bool IsSlowed => _currentSpeedBonus < 1f;
         public Transform RoadTransform => _roadTransform;
@@ -107,13 +108,18 @@ namespace Game
 
             if (_roadRect != null && _rectTransform != null)
             {
-                float bottomLimit = _roadRect.rect.yMin + stoppingDistance;
-                if (_rectTransform.anchoredPosition.y <= bottomLimit)
+                float roadHeight = _roadRect.rect.height;
+                if (roadHeight > 50f)
                 {
-                    _rectTransform.anchoredPosition = new Vector2(_rectTransform.anchoredPosition.x, bottomLimit);
-                    StopMoving();
-                    OnReachedTarget?.Invoke();
-                    return;
+                    float bottomLimit = _roadRect.rect.yMin + stoppingDistance;
+                    if (_rectTransform.anchoredPosition.y <= bottomLimit)
+                    {
+                        _rectTransform.anchoredPosition = new Vector2(_rectTransform.anchoredPosition.x, bottomLimit);
+                        HasReachedEndOfRoad = true;
+                        StopMoving();
+                        OnReachedTarget?.Invoke();
+                        return;
+                    }
                 }
             }
 
@@ -123,6 +129,7 @@ namespace Game
                 float dist = Vector3.Distance(transform.position, _targetTransform.position);
                 if (dist <= stoppingDistance)
                 {
+                    HasReachedEndOfRoad = true;
                     StopMoving();
                     OnReachedTarget?.Invoke();
                     return;
@@ -159,17 +166,26 @@ namespace Game
                 _rectTransform = GetComponent<RectTransform>();
             }
 
-            // Düşmanı ait olduğu EnemyRoads_X yolunun en üst sınırına (spawn noktası) konumlandır
-            if (_rectTransform != null && _roadRect != null)
+            HasReachedEndOfRoad = false;
+            _isMoving = true;
+            _currentSpeedBonus = 1f;
+
+            // Düşmanı ait olduğu EnemyRoads_X yolunun en üst sınırına (spawn noktası) güvenle konumlandır
+            if (_rectTransform != null)
             {
-                float topY = _roadRect.rect.yMax;
+                float topY = 450f;
+                if (_roadRect != null && _roadRect.rect.height > 50f)
+                {
+                    topY = _roadRect.rect.yMax;
+                }
+                else if (_roadTransform != null && _roadTransform.parent is RectTransform parentRt && parentRt.rect.height > 50f)
+                {
+                    topY = parentRt.rect.height * 0.5f;
+                }
                 _rectTransform.anchoredPosition = new Vector2(0f, topY);
                 _rectTransform.localScale = Vector3.one;
                 _rectTransform.localRotation = Quaternion.identity;
             }
-
-            _isMoving = true;
-            _currentSpeedBonus = 1f;
 
             if (enemy != null && enemy.Data != null && enemy.Data.AttackRange > 0f)
             {
@@ -198,6 +214,7 @@ namespace Game
         {
             if (!_isMoving)
             {
+                HasReachedEndOfRoad = false;
                 _isMoving = true;
                 OnMovementStarted?.Invoke();
             }

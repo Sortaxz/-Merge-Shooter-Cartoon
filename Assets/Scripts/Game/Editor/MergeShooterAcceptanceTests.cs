@@ -627,6 +627,51 @@ namespace Tests
             Object.DestroyImmediate(bulletObj);
             Object.DestroyImmediate(enemyBulletObj);
         }
+
+        /// <summary>
+        /// İstek Kabul Testi: Düşman menzile girdiğinde kuleye ateş etmeli ve mermiler hedefe doğru yönelmelidir.
+        /// </summary>
+        [Test]
+        public void Requirement_Enemy_AttacksWhenInFiringRange_AndBulletTravelsTowardsTarget()
+        {
+            _gameManager.StartCombatPhase();
+
+            int lane = 0;
+            Transform activeSlot = _activeSlots[lane];
+            activeSlot.position = new Vector3(100f, 0f, 0f);
+
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, activeSlot);
+            Assert.IsNotNull(tower);
+            Assert.IsTrue(tower.CombatController.IsInActiveCombatSlot());
+
+            Transform road = _roads[lane];
+            Enemy enemy = _gameManager.CreateEnemyAtRoad(road, lane, _enemyDataSO);
+            Assert.IsNotNull(enemy);
+
+            EnemyCombatController enemyCombat = enemy.CombatController;
+            Assert.IsNotNull(enemyCombat);
+
+            // Düşmanı menzil içine yerleştir (örneğin kuleye 150 birim mesafede)
+            enemy.transform.position = activeSlot.position + new Vector3(0f, 150f, 0f);
+
+            // Menzil içi kontrolü doğrula
+            Assert.IsTrue(enemyCombat.GetDistanceToTower(tower) <= enemyCombat.AttackRange, "Düşman kule menzili içinde olmalıdır.");
+
+            // Düşman mermisi hedef doğrultusunu test et
+            GameObject enemyBulletObj = new GameObject("TestEnemyBulletDirection", typeof(RectTransform), typeof(Rigidbody2D), typeof(BoxCollider2D), typeof(Image), typeof(EnemyProjectile));
+            EnemyProjectile enemyProj = enemyBulletObj.GetComponent<EnemyProjectile>();
+            enemyBulletObj.transform.position = enemy.transform.position;
+
+            enemyProj.Initialize(tower, 5f, 1100f, lane, road);
+
+            // Merminin yönü hedef kuleye doğru olmalıdır (Y bileşeni negatif, yani aşağı doğru)
+            Assert.IsTrue(enemyProj.MoveDirection.y < 0f, "Mermi kuleye doğru (aşağıya) hareket etmelidir.");
+            Vector2 expectedDir = ((Vector2)tower.transform.position - (Vector2)enemy.transform.position).normalized;
+            Assert.AreEqual(expectedDir.x, enemyProj.MoveDirection.x, 0.05f, "Merminin X yönü kuleye doğru olmalıdır.");
+            Assert.AreEqual(expectedDir.y, enemyProj.MoveDirection.y, 0.05f, "Merminin Y yönü kuleye doğru olmalıdır.");
+
+            Object.DestroyImmediate(enemyBulletObj);
+        }
         #endregion
     }
 }

@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_02_First_Merge
   towerCount: 3
-  enemyCount: 6
+  enemyCount: 16
+  waveCount: 4
+  timeLimit: 50
   defaultTowerPrefab: {fileID: 5788786023262044159, guid: ce6743d5c646f4454a77e14a04dd7d79, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 53bc3c182237f47f8bf1bcfc56bea78f, type: 2}
   defaultEnemyPrefab: {fileID: 7244748319408314316, guid: 39fd4793ec1f249629e31d5353b50aed, type: 3}

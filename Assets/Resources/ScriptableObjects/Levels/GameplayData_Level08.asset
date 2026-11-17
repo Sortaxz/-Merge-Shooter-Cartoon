@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_08_Berserker_Horde
   towerCount: 8
-  enemyCount: 18
+  enemyCount: 28
+  waveCount: 6
+  timeLimit: 75
   defaultTowerPrefab: {fileID: 1123995296444400599, guid: 39d5ff9bfbac04b169c4515c5a8f605c, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 3abd5521fef1d4027b8739fa4ec33191, type: 2}
   defaultEnemyPrefab: {fileID: 3053916314524868858, guid: 15d9641cc30e249b29c3deb7b8c03580, type: 3}

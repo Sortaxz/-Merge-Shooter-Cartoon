@@ -12,6 +12,8 @@ namespace UI
         GamePlay = 3,
         Upgrade = 4,
         Settings = 5,
-        Shop = 6
+        Shop = 6,
+        Defeat = 7,
+        Victory = 8
     }
 }

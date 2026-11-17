@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_05_Troll_MiniBoss
   towerCount: 6
-  enemyCount: 12
+  enemyCount: 24
+  waveCount: 5
+  timeLimit: 75
   defaultTowerPrefab: {fileID: 5217012887295852529, guid: 7933f731b712a4dcb975b5560a73fac7, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: 56bb0fc490c2549009b6ec02820a4ec8, type: 2}
   defaultEnemyPrefab: {fileID: 3180205244803354219, guid: 1c47b8173bcfc4f378d9b1a409e4914c, type: 3}

@@ -45,6 +45,7 @@ namespace Game
         private int _laneIndex = -1;
         private Transform _roadTransform;
         private RectTransform _roadRect;
+        private Vector2 _moveDirection = Vector2.down;
         private float _spawnTime;
         private bool _isReturnedToPool = false;
         private bool _isActive = false;
@@ -59,6 +60,7 @@ namespace Game
         public int LaneIndex => _laneIndex;
         public Rigidbody2D Rigidbody2D => rb2d;
         public bool IsActive => _isActive;
+        public Vector2 MoveDirection => _moveDirection;
         #endregion
 
         private void Awake()
@@ -166,12 +168,58 @@ namespace Game
                 ApplyEnergyShaderMaterial(bulletColor);
             }
 
-            transform.localRotation = Quaternion.Euler(0f, 0f, 180f);
+            UpdateMoveDirection();
+        }
+
+        /// <summary>
+        /// Merminin hedef kuleye doğru hareket yönünü ve dönüş açısını hesaplayıp günceller.
+        /// </summary>
+        public void UpdateMoveDirection()
+        {
+            if (_targetTower != null && _targetTower.gameObject.activeInHierarchy &&
+                (_targetTower.HealthController == null || !_targetTower.HealthController.IsDead))
+            {
+                Canvas canvas = GetComponentInParent<Canvas>();
+                if (canvas != null)
+                {
+                    Camera cam = canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                    Vector2 screenBullet = RectTransformUtility.WorldToScreenPoint(cam, transform.position);
+                    Vector2 screenTower = RectTransformUtility.WorldToScreenPoint(cam, _targetTower.transform.position);
+                    Vector2 diff = screenTower - screenBullet;
+                    if (diff.sqrMagnitude > 4f)
+                    {
+                        _moveDirection = diff.normalized;
+                    }
+                }
+                else
+                {
+                    Vector2 diff = (Vector2)_targetTower.transform.position - (Vector2)transform.position;
+                    if (diff.sqrMagnitude > 0.01f)
+                    {
+                        _moveDirection = diff.normalized;
+                    }
+                }
+            }
+            else
+            {
+                // Hedef yoksa veya öldüyse mevcut yönünde devam et, yön tanımsızsa aşağı doğru git
+                if (_moveDirection.sqrMagnitude < 0.01f)
+                {
+                    _moveDirection = Vector2.down;
+                }
+            }
+
+            if (_moveDirection.sqrMagnitude > 0.001f && rectTransform != null)
+            {
+                float angle = Mathf.Atan2(_moveDirection.y, _moveDirection.x) * Mathf.Rad2Deg - 90f;
+                rectTransform.localRotation = Quaternion.Euler(0f, 0f, angle);
+            }
 
             if (rb2d != null)
             {
                 rb2d.simulated = true;
-                rb2d.linearVelocity = Vector2.down * speed;
+                float worldFactor = (transform.lossyScale.y > 0.00001f) ? transform.lossyScale.y : 0.006f;
+                rb2d.linearVelocity = _moveDirection * (speed * worldFactor);
             }
         }
 
@@ -224,6 +272,7 @@ namespace Game
                 return;
             }
 
+            UpdateMoveDirection();
             MoveStep(Time.deltaTime);
             CheckHit();
         }
@@ -235,7 +284,7 @@ namespace Game
             if (rb2d != null)
             {
                 float worldFactor = (transform.lossyScale.y > 0.00001f) ? transform.lossyScale.y : 0.006f;
-                rb2d.linearVelocity = Vector2.down * (speed * worldFactor);
+                rb2d.linearVelocity = _moveDirection * (speed * worldFactor);
                 rb2d.position = transform.position;
             }
         }
@@ -244,7 +293,7 @@ namespace Game
         {
             if (rectTransform != null)
             {
-                rectTransform.anchoredPosition += Vector2.down * (speed * dt);
+                rectTransform.anchoredPosition += _moveDirection * (speed * dt);
 
                 float bottomLimit = _roadRect != null ? _roadRect.rect.yMin - 100f : -700f;
                 if (rectTransform.anchoredPosition.y < bottomLimit)
@@ -302,21 +351,33 @@ namespace Game
         {
             if (tower == null || rectTransform == null) return false;
 
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+            {
+                Camera cam = canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                Vector2 screenBullet = RectTransformUtility.WorldToScreenPoint(cam, transform.position);
+                Vector2 screenTower = RectTransformUtility.WorldToScreenPoint(cam, tower.transform.position);
+
+                float screenDist = Vector2.Distance(screenBullet, screenTower);
+                if (screenDist <= hitRadius * 1.5f)
+                {
+                    return true;
+                }
+
+                // Kule dikey hizasına inmiş veya hafif geçmiş olması (Ekran piksel koordinatları)
+                if (screenBullet.y <= screenTower.y + 40f &&
+                    screenBullet.y >= screenTower.y - (hitRadius * 1.5f) &&
+                    Mathf.Abs(screenBullet.x - screenTower.x) <= hitRadius * 1.5f)
+                {
+                    return true;
+                }
+
+                return false;
+            }
+
+            // Canvas bulunmayan durumlar (örn. Unit testler) için yerel/dünya mesafesi kontrolü
             float dist = Vector2.Distance(transform.position, tower.transform.position);
-            if (dist <= hitRadius * 1.5f)
-            {
-                return true;
-            }
-
-            // Kule hizasına inmiş veya hafif geçmiş olması
-            if (transform.position.y <= tower.transform.position.y + 40f &&
-                transform.position.y >= tower.transform.position.y - (hitRadius * 1.5f) &&
-                Mathf.Abs(transform.position.x - tower.transform.position.x) <= hitRadius * 1.5f)
-            {
-                return true;
-            }
-
-            return false;
+            return dist <= hitRadius * 1.5f;
         }
 
         private void HitTargetTower(Tower tower)

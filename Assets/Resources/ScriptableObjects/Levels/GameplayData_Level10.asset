@@ -14,7 +14,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_10_Dragon_Overlord_Climax
   towerCount: 9
-  enemyCount: 22
+  enemyCount: 34
+  waveCount: 6
+  timeLimit: 95
   defaultTowerPrefab: {fileID: 8223650730238914897, guid: 1297c8c8d12124ee1ab61e976d3d06ff, type: 3}
   defaultTowerDataSO: {fileID: 11400000, guid: cd68d92cfbf4b4452a25ae359f889ab3, type: 2}
   defaultEnemyPrefab: {fileID: 2201798313657235078, guid: a81c094233da8496585726e20f449b93, type: 3}

@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Game.Data;
 using Interfaces.Factories;
+using UI;
 
 namespace Game
 {
@@ -88,9 +89,48 @@ namespace Game
         [Tooltip("ActiveTowersBG altındaki 6 aktif savaş slotu (ActiveSlot_0 .. ActiveSlot_5).")]
         [SerializeField] private List<Transform> activeSlots = new List<Transform>();
 
+        [Header("UI Popups (Defeat & Victory)")]
+        [Tooltip("Kaybetme durumunda açılacak popup kontrolcüsü.")]
+        [SerializeField] private DefeatPopupController defeatPopup;
+        [Tooltip("Kazanma durumunda açılacak zafer popup kontrolcüsü.")]
+        [SerializeField] private VictoryPopupController victoryPopup;
+
+        [Header("Dalga Yönetimi (Wave System)")]
+        [Tooltip("Dalgalar arasındaki maksimum bekleme süresi (saniye).")]
+        [SerializeField] private float waveInterval = 8f;
+        [Tooltip("Bir dalgadaki tüm düşmanlar erkenden öldürüldüğünde sonraki dalgaya geçmeden önceki taktiksel hazırlık süresi (saniye).")]
+        [SerializeField] private float earlyClearGracePeriod = 2.5f;
+
+        public int CurrentWaveNumber { get; private set; } = 1;
+        public int TotalWavesCount { get; private set; } = 1;
+
+        public DefeatPopupController DefeatPopupUI
+        {
+            get
+            {
+                if (defeatPopup == null) defeatPopup = DefeatPopupController.Instance;
+                return defeatPopup;
+            }
+        }
+
+        public VictoryPopupController VictoryPopupUI
+        {
+            get
+            {
+                if (victoryPopup == null) victoryPopup = VictoryPopupController.Instance;
+                return victoryPopup;
+            }
+        }
+
+        public void SetPopupReferences(DefeatPopupController dp, VictoryPopupController vp)
+        {
+            defeatPopup = dp;
+            victoryPopup = vp;
+        }
+
         [Header("Hazırlık Evresi & Akış Yönetimi")]
-        [Tooltip("Savaş öncesi oyuncunun kulelerini düzenlemesi için verilen hazırlık süresi (saniye).")]
-        [SerializeField] private float preparationDuration = 5f;
+        [Tooltip("Savaş öncesi oyuncunun kulelerini düzenlemesi için verilen hazırlık süresi (saniye). 0 ise seviye başlar başlamaz savaş ve süre sayacı anında başlar.")]
+        [SerializeField] private float preparationDuration = 0f;
         [Tooltip("True ise hazırlık süresi dolduğunda savaş otomatik olarak başlatılır.")]
         [SerializeField] private bool autoStartCombatAfterPreparation = true;
 
@@ -126,14 +166,27 @@ namespace Game
         public static event Action<float> OnPreparationTimerTick; // (remainingSeconds)
         public static event Action OnCombatStarted;
         public static event Action<int> OnDefeat; // (lostLaneCount)
+        public static event Action<DefeatReason, int> OnDefeatWithReason; // (reason, lostLaneCount)
+        public static event Action<int> OnVictory; // (clearedLevelNumber)
+        public static event Action<LevelPerformanceResult> OnLevelPerformanceCalculated;
         public static event Action<GamePhase> OnPhaseChanged;
         #endregion
 
-        #region Spawning State & Coroutine Handles
+        #region Spawning & Combat State
         private int _currentTowerIndex = 0;
         private int _currentEnemyIndex = 0;
         private Coroutine _towerSpawnCoroutine;
         private Coroutine _enemySpawnCoroutine;
+        private readonly List<Enemy> _livingEnemies = new List<Enemy>();
+
+        private int _killedEnemiesCount = 0;
+        private float _combatDuration = 60f;
+        private float _remainingCombatTime = 60f;
+        private Coroutine _combatTimerCoroutine;
+
+        public int KilledEnemiesCount => _killedEnemiesCount;
+        public float CombatDuration => _combatDuration;
+        public float RemainingCombatTime => _remainingCombatTime;
 
         public int CurrentTowerIndex => _currentTowerIndex;
         public int CurrentEnemyIndex => _currentEnemyIndex;
@@ -180,6 +233,31 @@ namespace Game
             InitializeGridSlots();
             InitializeEnemyRoadsAndSlots();
             InitializeGameFactory();
+            InitializeEconomyAndVFX();
+        }
+
+        /// <summary>
+        /// Altın/Elmas ekonomisi ve ödül görsel efekt yöneticilerini sahneye otomatik bağlar.
+        /// </summary>
+        public void InitializeEconomyAndVFX()
+        {
+            if (CurrencyManager.Instance == null)
+            {
+                CurrencyManager cm = FindAnyObjectByType<CurrencyManager>();
+                if (cm == null)
+                {
+                    Debug.LogWarning($"[{nameof(GameManager)}] Sahnede CurrencyManager bulunamadı! Lütfen Editörde ekleyin.");
+                }
+            }
+
+            if (RewardVFXManager.Instance == null)
+            {
+                RewardVFXManager vfx = FindAnyObjectByType<RewardVFXManager>();
+                if (vfx == null)
+                {
+                    Debug.LogWarning($"[{nameof(GameManager)}] Sahnede RewardVFXManager bulunamadı! Lütfen Editörde ekleyin.");
+                }
+            }
         }
 
         /// <summary>
@@ -197,7 +275,6 @@ namespace Game
         private void Start()
         {
             ResetActiveSlotsAndRoads();
-            StartCoroutine(LockLanesLayoutCoroutine());
 
             if (loadLevelOnStart || gameplayData == null)
             {
@@ -403,14 +480,6 @@ namespace Game
 
             if (activeTowersBgTransform != null)
             {
-                // ActiveTowersBG'yi BottomArea içinde ilk sibling (en arka katman) yaparak MergeGrid ve üzerindeki
-                // kulelerin/can barlarının ActiveTowersBG ve ActiveSlot görselleri altında kalmasını kesinlikle engelle
-                activeTowersBgTransform.SetAsFirstSibling();
-                if (mergeGridTransform != null)
-                {
-                    mergeGridTransform.SetSiblingIndex(1);
-                }
-
                 activeSlots.Clear();
                 for (int i = 0; i < activeTowersBgTransform.childCount; i++)
                 {
@@ -425,18 +494,29 @@ namespace Game
                     }
                 }
             }
+
+            // Canvas ve Layout hiyerarşisini ilk frame'de anında doğrula
+            Canvas.ForceUpdateCanvases();
+            if (enemyRoadsParent is RectTransform roadsRt)
+            {
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(roadsRt);
+            }
+            if (activeTowersBgTransform is RectTransform bgRt)
+            {
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(bgRt);
+            }
         }
 
         private IEnumerator LockLanesLayoutCoroutine()
         {
-            yield return new WaitForEndOfFrame();
+            yield return null;
             LockLanesLayout();
         }
 
         /// <summary>
-        /// Koridor ve slot referanslarını doğrular. Layout Group'ları dondurarak
-        /// slot ve yol boyutlarının runtime sırasında genişlemesini/bozulmasını kesin olarak engeller.
-        /// Doğrudan Unity Editor / Scene üzerinden belirlenen boyutlar korunur.
+        /// Koridor ve slot referanslarını doğrular. Unity Editörde tanımlanmış olan
+        /// RectTransform ve HorizontalLayoutGroup hiyerarşisi kesinlikle korunur;
+        /// runtime'da koordinat ezilmez veya layout devre dışı bırakılmaz.
         /// </summary>
         public void LockLanesLayout()
         {
@@ -445,69 +525,24 @@ namespace Game
                 InitializeEnemyRoadsAndSlots();
             }
 
-            Canvas.ForceUpdateCanvases();
-
-            // 1. EnemyRoads düzenini kesinleştir
-            if (enemyRoadsParent != null && enemyRoadsParent is RectTransform roadsRt)
-            {
-                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(roadsRt);
-            }
-
-            // 2. ActiveTowersBG düzenini kesinleştir
-            if (activeTowersBgTransform != null && activeTowersBgTransform is RectTransform bgRt)
-            {
-                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(bgRt);
-            }
-
-            // 3. Her bir slot ve road için hesaplanan anchoredPosition ve sizeDelta değerlerini sabitle
-            if (activeSlots != null)
-            {
-                for (int i = 0; i < activeSlots.Count; i++)
-                {
-                    if (activeSlots[i] is RectTransform slotRt)
-                    {
-                        Vector2 size = slotRt.rect.size;
-                        Vector2 pos = slotRt.anchoredPosition;
-                        if (size.x > 10f && size.y > 10f)
-                        {
-                            slotRt.sizeDelta = size;
-                        }
-                        slotRt.anchoredPosition = pos;
-                    }
-                }
-            }
-
-            if (enemyRoads != null)
-            {
-                for (int i = 0; i < enemyRoads.Count; i++)
-                {
-                    if (enemyRoads[i] is RectTransform roadRt)
-                    {
-                        Vector2 size = roadRt.rect.size;
-                        Vector2 pos = roadRt.anchoredPosition;
-                        if (size.x > 10f && size.y > 10f)
-                        {
-                            roadRt.sizeDelta = size;
-                        }
-                        roadRt.anchoredPosition = pos;
-                    }
-                }
-            }
-
-            // 4. LayoutGroup'ları devre dışı bırak (Böylece slot imha edildiğinde veya kule yok olduğunda diğer slotlar ASLA kaymaz/büyümez)
+            // Editörde tanımlanan HorizontalLayoutGroup bileşenlerinin aktif kalmasını garanti et
             if (activeTowersBgTransform != null)
             {
-                UnityEngine.UI.HorizontalLayoutGroup hlg = activeTowersBgTransform.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-                if (hlg != null) hlg.enabled = false;
+                var hlg = activeTowersBgTransform.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                if (hlg != null && !hlg.enabled)
+                {
+                    hlg.enabled = true;
+                }
             }
 
             if (enemyRoadsParent != null)
             {
-                UnityEngine.UI.HorizontalLayoutGroup hlg = enemyRoadsParent.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
-                if (hlg != null) hlg.enabled = false;
+                var hlg = enemyRoadsParent.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                if (hlg != null && !hlg.enabled)
+                {
+                    hlg.enabled = true;
+                }
             }
-
-            Debug.Log($"[{nameof(GameManager)}] Koridor ve slot konumları başarıyla sabitlendi ve HorizontalLayoutGroup donduruldu.");
         }
 
         /// <summary>
@@ -516,6 +551,7 @@ namespace Game
         public void ResetActiveSlotsAndRoads()
         {
             _destroyedActiveSlotIndices.Clear();
+            _livingEnemies.Clear();
             _isDefeated = false;
             CurrentPhase = GamePhase.None;
             StopPreparationCoroutine();
@@ -788,14 +824,14 @@ namespace Game
             // K02 / İ02: En az bir koridor ayaktayken savaş sürer. Altı koridorun tamamı kaybedildiğinde yenilgi tetiklenir.
             if (_destroyedActiveSlotIndices.Count >= totalLanes)
             {
-                TriggerDefeat();
+                TriggerDefeat(DefeatReason.AllLanesLost);
             }
         }
 
         /// <summary>
-        /// K02 / İ02: Altı koridorun tamamı kaybedildiğinde bölüm yenilgi akışını tek bir kez tetikler.
+        /// K02 / İ02: Altı koridorun tamamı kaybedildiğinde veya süre dolduğunda bölüm yenilgi akışını tetikler.
         /// </summary>
-        public void TriggerDefeat()
+        public void TriggerDefeat(DefeatReason reason = DefeatReason.AllLanesLost)
         {
             if (_isDefeated)
                 return;
@@ -803,12 +839,188 @@ namespace Game
             _isDefeated = true;
             CurrentPhase = GamePhase.Defeat;
             StopPreparationCoroutine();
+            StopCombatTimerCoroutine();
             StopAllSpawning();
 
-            Debug.LogWarning($"[{nameof(GameManager)}] BÖLÜM YENİLGİYLE BİTTİ! Tüm koridorlar ({LostLaneCount}/{TotalLanesCount}) imha edildi.");
+            float elapsed = _combatDuration - _remainingCombatTime;
+            Debug.LogWarning($"[{nameof(GameManager)}] BÖLÜM YENİLGİYLE BİTTİ! Sebep: {reason}. Koridorlar: {LostLaneCount}/{TotalLanesCount}, Öldürülen: {_killedEnemiesCount}/{TotalEnemiesCount}");
+
+            DefeatPopupController dp = DefeatPopupUI;
+            if (dp != null)
+            {
+                dp.gameObject.SetActive(true);
+                dp.ShowDefeat(reason, LostLaneCount, TotalLanesCount, _killedEnemiesCount, TotalEnemiesCount, elapsed);
+            }
+            else
+            {
+                Debug.LogError($"[{nameof(GameManager)}] Sahnede DefeatPopupController bulunamadı!");
+            }
 
             OnDefeat?.Invoke(LostLaneCount);
+            OnDefeatWithReason?.Invoke(reason, LostLaneCount);
             OnPhaseChanged?.Invoke(CurrentPhase);
+        }
+
+        /// <summary>
+        /// Sahnedeki canlı bir düşmanı takip listesine ekler ve ölüm eventine zafer kontrolü bağlar.
+        /// </summary>
+        public void RegisterLivingEnemy(Enemy enemy)
+        {
+            if (enemy == null) return;
+            if (!_livingEnemies.Contains(enemy))
+            {
+                _livingEnemies.Add(enemy);
+                if (enemy.HealthController != null)
+                {
+                    enemy.HealthController.OnDeath += () => HandleEnemyDeath(enemy);
+                }
+            }
+        }
+
+        private void HandleEnemyDeath(Enemy enemy)
+        {
+            if (enemy != null && _livingEnemies.Contains(enemy))
+            {
+                _livingEnemies.Remove(enemy);
+                _killedEnemiesCount++;
+
+                if (WaveProgressUIController.Instance != null)
+                {
+                    WaveProgressUIController.Instance.UpdateEnemyKilled(_killedEnemiesCount, TotalEnemiesCount);
+                }
+            }
+
+            CheckVictoryCondition();
+        }
+
+        /// <summary>
+        /// Tüm düşmanlar spawn edilmiş ve hayatta kalan düşman kalmamışsa zafer durumunu tetikler.
+        /// </summary>
+        public void CheckVictoryCondition()
+        {
+            if (CurrentPhase != GamePhase.Combat || _isDefeated)
+                return;
+
+            int targetCount = TotalEnemiesCount;
+            if (_currentEnemyIndex >= targetCount && _livingEnemies.Count == 0)
+            {
+                TriggerVictory();
+            }
+        }
+
+        /// <summary>
+        /// Bölüm başarıyla temizlendiğinde tetiklenir: Başarı oranını hesaplar, ödülleri verir ve zafer popup'ını açar.
+        /// </summary>
+        public void TriggerVictory()
+        {
+            if (CurrentPhase == GamePhase.Victory || CurrentPhase == GamePhase.Defeat)
+                return;
+
+            CurrentPhase = GamePhase.Victory;
+            StopPreparationCoroutine();
+            StopCombatTimerCoroutine();
+            StopAllSpawning();
+
+            Debug.Log($"[{nameof(GameManager)}] BÖLÜM ZAFERİ! Seviye {currentLevelNumber} temizlendi.");
+
+            LevelPerformanceResult result = LevelPerformanceResult.Calculate(
+                currentLevelNumber,
+                TotalLanesCount,
+                LostLaneCount,
+                _combatDuration,
+                _remainingCombatTime,
+                _killedEnemiesCount,
+                TotalEnemiesCount
+            );
+
+            if (CurrencyManager.Instance != null)
+            {
+                CurrencyManager.Instance.AddGold(result.TotalGoldReward);
+                if (result.TotalGemReward > 0)
+                {
+                    CurrencyManager.Instance.AddGems(result.TotalGemReward);
+                }
+            }
+
+            if (RewardVFXManager.Instance != null)
+            {
+                RewardVFXManager.Instance.SpawnLoot(Vector3.zero, result.TotalGoldReward, result.TotalGemReward > 0 ? 100f : 0f, result.TotalGemReward);
+            }
+
+            VictoryPopupController vp = VictoryPopupUI;
+            if (vp != null)
+            {
+                vp.gameObject.SetActive(true);
+                vp.ShowVictory(result);
+            }
+            else
+            {
+                Debug.LogError($"[{nameof(GameManager)}] Sahnede VictoryPopupController bulunamadı!");
+            }
+
+            OnVictory?.Invoke(currentLevelNumber);
+            OnLevelPerformanceCalculated?.Invoke(result);
+            OnPhaseChanged?.Invoke(CurrentPhase);
+        }
+
+        public void RestartCurrentLevel()
+        {
+            Debug.Log($"[{nameof(GameManager)}] Seviye {currentLevelNumber} yeniden başlatılıyor...");
+            _isDefeated = false;
+            _livingEnemies.Clear();
+            _killedEnemiesCount = 0;
+            ResetActiveSlotsAndRoads();
+            ResetSequentialSpawnIndices();
+            StopCombatTimerCoroutine();
+            ClearAllEnemiesInScene();
+
+            if (defeatPopup != null) defeatPopup.HideDefeat();
+            if (victoryPopup != null) victoryPopup.HideVictory();
+
+            if (SetLevelByNumber(currentLevelNumber))
+            {
+                SpawnFromGameplayData();
+            }
+        }
+
+        public void ProceedToNextLevelImmediate()
+        {
+            int nextLevel = currentLevelNumber + 1;
+            Debug.Log($"[{nameof(GameManager)}] Sonraki seviyeye geçiliyor: Seviye {nextLevel}");
+
+            _isDefeated = false;
+            _livingEnemies.Clear();
+            _killedEnemiesCount = 0;
+            ResetActiveSlotsAndRoads();
+            ResetSequentialSpawnIndices();
+            StopCombatTimerCoroutine();
+            ClearAllEnemiesInScene();
+
+            if (defeatPopup != null) defeatPopup.HideDefeat();
+            if (victoryPopup != null) victoryPopup.HideVictory();
+
+            if (SetLevelByNumber(nextLevel))
+            {
+                SpawnFromGameplayData();
+            }
+            else
+            {
+                Debug.Log($"[{nameof(GameManager)}] Seviye {nextLevel} veritabanında bulunamadı, Seviye 1 döngüsü başlatılıyor.");
+                SetLevelByNumber(1);
+                SpawnFromGameplayData();
+            }
+        }
+
+        public void ClearAllEnemiesInScene()
+        {
+            Enemy[] enemies = FindObjectsByType<Enemy>(FindObjectsSortMode.None);
+            for (int i = 0; i < enemies.Length; i++)
+            {
+                if (enemies[i] != null)
+                {
+                    SafeDestroy(enemies[i].gameObject);
+                }
+            }
         }
 
         /// <summary>
@@ -945,7 +1157,13 @@ namespace Game
                 GameObject customPrefab = GetEnemyPrefab();
                 if (customPrefab == null) return null;
                 Vector3 pos = spawnPosition != default ? spawnPosition : Vector3.zero;
-                return GameFactory.CreateEnemy(customPrefab, customDataSO, pos, Quaternion.identity, parent);
+                Enemy enemy = GameFactory.CreateEnemy(customPrefab, customDataSO, pos, Quaternion.identity, parent);
+                if (enemy != null)
+                {
+                    RegisterLivingEnemy(enemy);
+                    OnEnemySpawned?.Invoke(enemy);
+                }
+                return enemy;
             }
 
             if (enemyRoads == null || enemyRoads.Count == 0)
@@ -1040,13 +1258,13 @@ namespace Game
             }
 
             Vector3 spawnPos = Vector3.zero;
-            if (roadParent is RectTransform roadRect)
+            if (roadParent is RectTransform roadRect && roadRect.rect.height > 50f)
             {
                 spawnPos = new Vector3(0f, roadRect.rect.yMax, 0f);
             }
             else
             {
-                spawnPos = new Vector3(0f, 500f, 0f);
+                spawnPos = new Vector3(0f, 450f, 0f);
             }
 
             Enemy newEnemy = GameFactory.CreateEnemy(prefab, dataSO, spawnPos, Quaternion.identity, roadParent);
@@ -1063,6 +1281,7 @@ namespace Game
                     enemyRect.localScale = Vector3.one;
                 }
 
+                RegisterLivingEnemy(newEnemy);
                 OnEnemySpawned?.Invoke(newEnemy);
                 Debug.Log($"[{nameof(GameManager)}] Düşman koridor {validLane} ({roadParent.name}) alt objesi olarak oluşturuldu: {newEnemy.name} -> Spawn: {spawnPos}");
             }
@@ -1224,6 +1443,7 @@ namespace Game
         {
             StopSequentialTowerSpawn();
             StopSequentialEnemySpawn();
+            StopCombatTimerCoroutine();
         }
         #endregion
 
@@ -1240,6 +1460,18 @@ namespace Game
             }
 
             Debug.Log($"[{nameof(GameManager)}] Gameplay başlatılıyor: {gameplayData.GameplayId}");
+
+            // UI panellerini seviye verileriyle (süre ve düşman hedefi) anında eşitle
+            _combatDuration = gameplayData.TimeLimit;
+            _remainingCombatTime = _combatDuration;
+            if (LevelTimerController.Instance != null)
+            {
+                LevelTimerController.Instance.InitializeTimer(_combatDuration);
+            }
+            if (WaveProgressUIController.Instance != null)
+            {
+                WaveProgressUIController.Instance.InitializeWave(currentLevelNumber, TotalEnemiesCount, currentLevelNumber % 5 == 0);
+            }
 
             StartPreparationPhase();
         }
@@ -1326,7 +1558,25 @@ namespace Game
             StopPreparationCoroutine();
             CurrentPhase = GamePhase.Combat;
 
-            Debug.Log($"[{nameof(GameManager)}] Savaş Evresi Başladı! Düşman üretimi tetikleniyor.");
+            // Zaman Sayacı ve Düşman İlerleme Takibi Başlat
+            _combatDuration = gameplayData != null ? gameplayData.TimeLimit : 60f;
+            _remainingCombatTime = _combatDuration;
+            _killedEnemiesCount = 0;
+
+            if (LevelTimerController.Instance != null)
+            {
+                LevelTimerController.Instance.InitializeTimer(_combatDuration);
+            }
+
+            if (WaveProgressUIController.Instance != null)
+            {
+                WaveProgressUIController.Instance.InitializeWave(currentLevelNumber, TotalEnemiesCount, currentLevelNumber % 5 == 0);
+            }
+
+            StopCombatTimerCoroutine();
+            _combatTimerCoroutine = StartCoroutine(CombatTimerCoroutine());
+
+            Debug.Log($"[{nameof(GameManager)}] Savaş Evresi Başladı! Süre: {_combatDuration}s, Düşman Hedefi: {TotalEnemiesCount}");
 
             OnCombatStarted?.Invoke();
             OnPhaseChanged?.Invoke(CurrentPhase);
@@ -1343,6 +1593,39 @@ namespace Game
             else
             {
                 Debug.Log($"[{nameof(GameManager)}] EnemyCount 0 olduğu için düşman oluşturulmadı.");
+            }
+        }
+
+        private IEnumerator CombatTimerCoroutine()
+        {
+            while (CurrentPhase == GamePhase.Combat && _remainingCombatTime > 0f)
+            {
+                yield return null;
+                if (CurrentPhase != GamePhase.Combat) break;
+
+                _remainingCombatTime = Mathf.Max(0f, _remainingCombatTime - Time.deltaTime);
+
+                if (LevelTimerController.Instance != null)
+                {
+                    LevelTimerController.Instance.UpdateRemainingTime(_remainingCombatTime);
+                }
+
+                if (_remainingCombatTime <= 0f)
+                {
+                    Debug.LogWarning($"[{nameof(GameManager)}] Savaş süresi doldu! (Zaman Aşımı Yenilgi)");
+                    TriggerDefeat(DefeatReason.TimeOut);
+                    yield break;
+                }
+            }
+            _combatTimerCoroutine = null;
+        }
+
+        public void StopCombatTimerCoroutine()
+        {
+            if (_combatTimerCoroutine != null)
+            {
+                StopCoroutine(_combatTimerCoroutine);
+                _combatTimerCoroutine = null;
             }
         }
         #endregion
@@ -1644,49 +1927,106 @@ namespace Game
         }
 
         /// <summary>
-        /// Düşmanları gecikmeli olarak sıralı oluşturan Coroutine.
+        /// Seviye süresi ve kaybetme koşulları yaşanmadığı sürece düşmanları periyodik dalgalar (Waves)
+        /// halinde üreten ve savaş akışını canlı tutan Coroutine.
         /// </summary>
         public IEnumerator CreateEnemiesSequentiallyCoroutine(bool useConfiguredDelays = true, float defaultInterval = 1f)
         {
-            if (gameplayData == null || gameplayData.Enemies == null || gameplayData.EnemyCount <= 0)
+            if (gameplayData == null || gameplayData.EnemyCount <= 0)
             {
                 _enemySpawnCoroutine = null;
                 yield break;
             }
 
-            int targetCount = gameplayData.EnemyCount;
-            int templateCount = gameplayData.Enemies.Count > 0 ? gameplayData.Enemies.Count : 1;
-            float lastTemplateDelay = gameplayData.Enemies.Count > 0 ? gameplayData.Enemies[gameplayData.Enemies.Count - 1].SpawnDelay : 0f;
-            float previousDelay = 0f;
+            // İlk frame'de Canvas ve UI Layout hesaplamalarının kesinleşmesini bekle
+            yield return null;
 
-            for (int i = 0; i < targetCount; i++)
+            int targetTotalEnemies = gameplayData.EnemyCount;
+            // Dalga sayısını ScriptableObject (GameplayData.WaveCount) üzerinden al
+            TotalWavesCount = gameplayData.WaveCount > 0 ? gameplayData.WaveCount : Mathf.Clamp(Mathf.CeilToInt(targetTotalEnemies / 4f), 2, 8);
+            CurrentWaveNumber = 1;
+            int enemiesSpawnedSoFar = 0;
+
+            while (enemiesSpawnedSoFar < targetTotalEnemies && CurrentPhase == GamePhase.Combat && _remainingCombatTime > 0f && !_isDefeated)
             {
-                EnemySpawnData spawnData = gameplayData.GetEnemySpawnData(i);
-                float waitTime = defaultInterval;
+                int remainingToSpawn = targetTotalEnemies - enemiesSpawnedSoFar;
+                int remainingWaves = Mathf.Max(1, TotalWavesCount - CurrentWaveNumber + 1);
+                int waveSize = Mathf.Clamp(Mathf.CeilToInt((float)remainingToSpawn / remainingWaves), 2, 6);
+                if (waveSize > remainingToSpawn) waveSize = remainingToSpawn;
 
-                if (useConfiguredDelays && spawnData != null)
+                bool isFinalWave = (enemiesSpawnedSoFar + waveSize) >= targetTotalEnemies;
+
+                if (WaveProgressUIController.Instance != null)
                 {
-                    int cycle = templateCount > 0 ? (i / templateCount) : 0;
-                    float cycleBaseTime = cycle * (lastTemplateDelay + defaultInterval);
-                    float targetDelay = spawnData.SpawnDelay + cycleBaseTime;
-
-                    waitTime = Mathf.Max(0f, targetDelay - previousDelay);
-                    previousDelay = targetDelay;
+                    WaveProgressUIController.Instance.SetWaveInfo(CurrentWaveNumber, TotalWavesCount, currentLevelNumber, isFinalWave);
                 }
 
-                if (waitTime > 0f)
+                Debug.Log($"[{nameof(GameManager)}] DALGA {CurrentWaveNumber}/{TotalWavesCount} BAŞLADI! (Düşman Adedi: {waveSize}, Kalan: {remainingToSpawn})");
+
+                List<Enemy> currentWaveLivingEnemies = new List<Enemy>();
+
+                for (int w = 0; w < waveSize && enemiesSpawnedSoFar < targetTotalEnemies; w++)
                 {
-                    yield return new WaitForSeconds(waitTime);
+                    if (CurrentPhase != GamePhase.Combat || _remainingCombatTime <= 0f || _isDefeated)
+                    {
+                        _enemySpawnCoroutine = null;
+                        yield break;
+                    }
+
+                    Enemy spawnedEnemy = CreateEnemyAtIndex(enemiesSpawnedSoFar);
+                    if (spawnedEnemy != null)
+                    {
+                        currentWaveLivingEnemies.Add(spawnedEnemy);
+                    }
+
+                    enemiesSpawnedSoFar++;
+                    _currentEnemyIndex = enemiesSpawnedSoFar;
+                    OnEnemySpawnProgress?.Invoke(_currentEnemyIndex, targetTotalEnemies);
+
+                    float stagger = 0.85f;
+                    yield return new WaitForSeconds(stagger);
                 }
 
-                CreateEnemyAtIndex(i);
-                _currentEnemyIndex = i + 1;
-                OnEnemySpawnProgress?.Invoke(_currentEnemyIndex, targetCount);
+                CurrentWaveNumber++;
+
+                if (enemiesSpawnedSoFar >= targetTotalEnemies)
+                {
+                    break;
+                }
+
+                // Dalgadan sonraki bekleme:
+                // Dalgadaki tüm düşmanlar öldürülürse taktiksel nefes alma süresi (2.5s) sonrası yeni dalga başlar!
+                // Öldürülmezse waveInterval (8s) dolduğunda yeni dalga baskı kurmak için gelir.
+                float waitTimer = 0f;
+                while (waitTimer < waveInterval && CurrentPhase == GamePhase.Combat && _remainingCombatTime > 0f && !_isDefeated)
+                {
+                    bool anyAliveInWave = false;
+                    for (int k = 0; k < currentWaveLivingEnemies.Count; k++)
+                    {
+                        var e = currentWaveLivingEnemies[k];
+                        if (e != null && e.gameObject.activeInHierarchy && (e.HealthController == null || !e.HealthController.IsDead))
+                        {
+                            anyAliveInWave = true;
+                            break;
+                        }
+                    }
+
+                    if (!anyAliveInWave)
+                    {
+                        yield return new WaitForSeconds(earlyClearGracePeriod);
+                        break;
+                    }
+
+                    yield return new WaitForSeconds(0.2f);
+                    waitTimer += 0.2f;
+                }
             }
 
-            _currentEnemyIndex = targetCount;
+            _currentEnemyIndex = enemiesSpawnedSoFar;
             _enemySpawnCoroutine = null;
             OnAllEnemiesSpawned?.Invoke();
+
+            CheckVictoryCondition();
         }
         #endregion
 
