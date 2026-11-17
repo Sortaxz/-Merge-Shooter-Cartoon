@@ -540,6 +540,80 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
 
 ---
 
+## 📅 [2026-11-18 01:30:00] — Seviye Akışı, Dalga Sistemi, Zafer/Yenilgi Popupları ve Slot Hizalama Düzeltmeleri
+
+### 🛠️ [GELİŞTİRME]: Seviye Akışı, Süre Dengelemesi ve Periyodik Düşman Dalgaları (Wave System)
+* **Tarih & Saat:** 2026-11-18 01:30:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scripts/Game/Data/IGameplayData.cs`](Assets/Scripts/Game/Data/IGameplayData.cs)
+  * [`Assets/Scripts/Game/Data/GameplayData.cs`](Assets/Scripts/Game/Data/GameplayData.cs)
+  * [`Assets/Scripts/UI/WaveProgressUIController.cs`](Assets/Scripts/UI/WaveProgressUIController.cs)
+  * [`Assets/Scripts/UI/LevelTimerController.cs`](Assets/Scripts/UI/LevelTimerController.cs)
+  * [`Assets/Resources/ScriptableObjects/Levels/GameplayData_Level01.asset`](Assets/Resources/ScriptableObjects/Levels/GameplayData_Level01.asset) .. `10.asset`
+* **Açıklama / İhtiyaç:**
+  * Seviyede tüm düşmanlar kısa sürede öldürüldüğünde kalan süre boyunca düşman gelmiyor ve oyun duruyordu. Seviye süresi boyunca baskı kuracak periyodik dalga sistemi ve gerçekçi zaman sınırları gerekiyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  1. `IGameplayData` ve `GameplayData` içerisine `WaveCount` alanı eklendi; Level 1-10 arası düşman sayıları ve süreleri dalga mantığına göre dengelendi (Level 1: 14 Düşman / 4 Dalga / 45s .. Level 10: 34 Düşman / 6 Dalga + Overlord Boss / 85s).
+  2. `GameManager.CreateEnemiesSequentiallyCoroutine` periyodik dalga sistemiyle (`waveInterval = 8s`, `earlyClearGracePeriod = 2.5s`) güncellendi. Dalgadaki tüm düşmanlar öldürülürse 2.5 saniyelik taktiksel sürenin ardından yeni dalga başlar; öldürülemezse 8 saniye sonra baskı için yeni dalga hücum eder.
+  3. `WaveProgressUIController` içine `SetWaveInfo` fonksiyonu eklenerek `TopBar` üzerinde `SEVİYE X - DALGA Y/Z` ve son dalgada `SON DALGA!` göstergeleri canlı hale getirildi.
+
+---
+
+### 🛠️ [GELİŞTİRME]: Zafer ve Yenilgi Popupları (Victory & Defeat Popups) ve Sonuç Akışı
+* **Tarih & Saat:** 2026-11-18 01:30:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/UI/VictoryPopupController.cs`](Assets/Scripts/UI/VictoryPopupController.cs)
+  * [`Assets/Scripts/UI/DefeatPopupController.cs`](Assets/Scripts/UI/DefeatPopupController.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+* **Açıklama / İhtiyaç:**
+  * Seviye başarıyla bittiğinde veya tüm koridorlar kaybedildiğinde sonuç ekranı açılmıyor, butonlar tepki vermiyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  1. Sahnede inaktif duran `DefeatPopup` ve `VictoryPopup` nesnelerine güvenli erişim için singleton property'lerine `FindAnyObjectByType<...>(FindObjectsInactive.Include)` eklendi ve `GameManager` üzerine doğrudan seri referanslar bağlandı.
+  2. `DefeatPopupController` ve `VictoryPopupController` içerisindeki "Tekrar Dene" ve "Sonraki Seviye" buton dinleyicileri her açılışta doğrulanarak (`EnsureListeners`) tıklanabilirlik garanti altına alındı.
+  3. `GameManager.RestartCurrentLevel` ve `ProceedToNextLevelImmediate` akışları temizlenerek oyunun döngüsel seviye geçişi sorunsuz hale getirildi.
+
+---
+
+### 🐞 [BUG FIX]: Aktif Savaş Slotlarının (ActiveSlot) Sağa ve Yukarı Kayma Sorunu
+* **Tarih & Saat:** 2026-11-18 01:30:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+* **Hata Tanımı:**
+  * Oyun Play moduna alındığında `ActiveTowersBG` altındaki 6 yeşil aktif slot yukarı ve sağa doğru kayarak koridorların ve kulelerin üzerinde havada kalıyordu.
+* **Kök Neden:**
+  * `GameManager.LockLanesLayout()` metodunun çalışma anında her slotun `anchoredPosition` ve `sizeDelta` değerlerini el yordamıyla ezmesi ve ardından `HorizontalLayoutGroup` bileşenini kapatması (`hlg.enabled = false`). Anchor'ları `(0, 0)` olan slotlar serbest kalarak ofset nedeniyle sağa ve yukarı fırlıyordu.
+* **Uygulanan Çözüm:**
+  * `LockLanesLayoutCoroutine` çağrısı `Start()` içinden kaldırıldı; koordinat ezme ve layout kapatma kodları temizlendi.
+  * Koridor imha edildiğinde (`DestroyActiveSlot`) slot nesnesi zaten kapatılmayıp yalnızca `Image` ve `Collider2D` pasif yapıldığı için `HorizontalLayoutGroup`'un açık kalması garanti edildi ve editörde tanımlanan tüm yerleşim değerleri %100 korundu.
+
+---
+
+### 🐞 [KRİTİK BUG FIX]: İlk Düşman Yolunda Düşman Doğmama ve Slot 0'ın Anında İmha Edilmesi
+* **Tarih & Saat:** 2026-11-18 01:30:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/EnemyMovementController.cs`](Assets/Scripts/Game/EnemyMovementController.cs)
+  * [`Assets/Scripts/Game/EnemyCombatController.cs`](Assets/Scripts/Game/EnemyCombatController.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+* **Hata Tanımı:**
+  * Seviye başladığında ilk koridorda (`EnemyRoads_0` / Lane 0) hiçbir zaman düşman doğmuyor ve slotların tamamı sağa kaymış gibi görünüyordu (Lane 0'da aktif yeşil kutu yoktu).
+* **Kök Neden:**
+  1. Oyunun ilk frame'inde (Frame 0), UI Layout pass henüz tamamlanmadığı için `EnemyRoads_0` nesnesinin `rect.height` değeri `0` dönüyor ve ilk düşman yolun tepesi yerine `(0, 0)` koordinatına yerleşiyordu.
+  2. Frame 1'de `EnemyMovementController.Update` metodu `0 <= (0 + stoppingDistance)` koşulunu sağlayarak düşmanın henüz yürümeden yolun sonuna ulaştığını varsayıp `StopMoving()` çağırıyordu (`IsMoving = false`).
+  3. `EnemyCombatController.Update` içerisinde koridor saldırı kontrolü hatalı olarak `!enemy.MovementController.IsMoving` şeklinde yazıldığı için doğan düşman "yolun sonuna geldi" sayılarak `ActiveSlot_0` nesnesini **Frame 1'de anında imha ediyordu**.
+  4. Slot 0 imha edildiği için yeşil kutu gizleniyor ve `GameManager.CreateEnemyAtLane` Koridor 0'ı "yıkılmış" sayarak tüm düşmanları Koridor 1'e yönlendiriyordu.
+* **Uygulanan Çözüm:**
+  1. `EnemyMovementController` bileşenine `HasReachedEndOfRoad` durumu eklendi. Düşman artık yalnızca yol yüksekliği geçerliyken (`roadHeight > 50f`) ve fiziksel olarak taban sınırına (`bottomLimit`) indiğinde yolun sonuna gelmiş sayılır.
+  2. `EnemyCombatController` içerisindeki `isAtEndOfRoad` kontrolü `!IsMoving` yerine `HasReachedEndOfRoad` ve düşmanın yolun alt sınırında (`anchoredPosition.y <= yMin + 150f`) olup olmadığı şartlarına bağlandı.
+  3. `CreateEnemiesSequentiallyCoroutine` döngüsü başına `yield return null;` eklenerek UI Layout'un ilk frame'de kesinleşmesi sağlandı; düşman spawn pozisyonuna 450f fallback eklendi.
+* **Sonuç & Sağlanan Fayda:**
+  * Seviye 1 başladığında `ActiveSlot_0` sağlam ve görünür kalır.
+  * İlk düşman dalgası eksiksiz olarak en soldaki Koridor 0'ın en tepesinden doğarak aşağı doğru yürür.
+
+---
+
 ## 📋 Gelecek Kayıtlar İçin Standart Şablon (Template)
 
 Yeni bir geliştirme veya hata düzeltmesi yapıldığında bu dosyaya aşağıdaki formatta ekleme yapınız:
