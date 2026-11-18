@@ -614,6 +614,43 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
 
 ---
 
+<<<<<<< HEAD
+=======
+### 🐞 [BUG FIX]: Aktif Slot İmhası Sonrası Kayma Sorunu ve Koridor Hizalaması
+* **Tarih & Saat:** 2026-11-19 00:45:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+* **Hata Tanımı:**
+  * Bir aktif savaş slotu (ActiveSlot) düşman tarafından yok edildikten sonra kalan aktif slotlarda yatay eksende kayma yaşanıyor, kuleler ve mermiler önlerindeki düşman koridorlarının (EnemyRoad) hizasından çıkıyordu.
+* **Kök Neden:**
+  * `DestroyActiveSlot` metodu slot görselini kapatmak için `slotImage.enabled = false` yapıyordu. `Image` bileşeni devre dışı kaldığında Unity UI `HorizontalLayoutGroup` layout hesaplamasında slotun tercih edilen genişliğini (`preferredWidth`) kaybediyor ve kalan slotları eşit olmayan şekilde yeniden boyutlandırarak kaydırıyordu.
+* **Uygulanan Çözüm:**
+  * `GameManager.AlignActiveSlotsWithRoads()` metodu eklendi: Her slot üzerine `LayoutElement` bileşeni dinamik olarak tanımlandı (`flexibleWidth = 1, preferredWidth = -1, minWidth = 0`), böylece tüm slotların eşit dağılımı garanti altına alındı.
+  * `LateUpdate()` içerisinde her bir aktif slotun dünya X pozisyonu, tam önündeki koridorun (EnemyRoad) dünya X pozisyonuna mutlak olarak kilitlendi.
+  * `DestroyActiveSlot` sırasında `slotImage.enabled = false` yerine `slotImage.color = new Color(0, 0, 0, 0)` (tamamen şeffaf) yapıldı; böylece `Image` bileşeni layout motorunda aktif kalarak genişlik ve hiza yapısını %100 korurken görsel olarak gizlendi ve `Collider2D` kapatılarak etkileşimi sonlandırıldı.
+
+---
+
+### 🛠️ [GELİŞTİRME]: Düşman Dalgaları Bittiğinde Hedef Sayıya Ulaşılamadıysa Doğrudan Seviye Yenilgisi (Level Failed)
+* **Tarih & Saat:** 2026-11-19 00:45:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scripts/Game/Data/LevelPerformanceResult.cs`](Assets/Scripts/Game/Data/LevelPerformanceResult.cs)
+  * [`Assets/Scripts/UI/DefeatPopupController.cs`](Assets/Scripts/UI/DefeatPopupController.cs)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+* **Açıklama / İhtiyaç:**
+  * Düşmanlar aktif slotu yok ettikten sonra disable oluyordu. Bu düşmanlar oyuncu tarafından öldürülmediği için kill sayacı artmıyordu ve düşman dalgaları tamamen bittiğinde hedef düşman sayısına erişilemediğinde oyun zafer veremediği gibi süre bitene kadar gereksiz yere asılı kalıyordu.
+* **Uygulanan Çözüm / Yenilik:**
+  1. `DefeatReason` enum'ına `EnemyTargetNotReached = 3` seçeneği eklendi.
+  2. `DefeatPopupController.ShowDefeat` metodu `EnemyTargetNotReached` durumu için "GÖREV BAŞARISIZ!" başlığı ve "Düşman dalgaları sona erdi ancak hedef düşman sayısına ulaşılamadı!" açıklamasıyla zenginleştirildi.
+  3. `GameManager.DestroyActiveSlot` içerisinde koridor üzerindeki düşmanlar disable edilirken `_livingEnemies` takip listesinden de eş zamanlı olarak temizlendi.
+  4. `GameManager.CheckVictoryCondition` metodu güncellendi: Düşman dalgaları bittiğinde (`_currentEnemyIndex >= targetCount`) ve sahnede canlı düşman kalmadığında (`_livingEnemies.Count == 0`), eğer `_killedEnemiesCount < targetCount` ise süre beklenmeden doğrudan `TriggerDefeat(DefeatReason.EnemyTargetNotReached)` tetiklenerek seviye anında Failed durumuna geçirildi.
+  5. `CreateEnemiesSequentiallyCoroutine` sonuna sahnede kalan son düşmanların bitmesini bekleyen döngü eklendi; son düşman öldüğünde veya yok olduğunda anında zafer/yenilgi kararı verilmesi sağlandı.
+
+---
+
+>>>>>>> newFeature
 ## 📋 Gelecek Kayıtlar İçin Standart Şablon (Template)
 
 Yeni bir geliştirme veya hata düzeltmesi yapıldığında bu dosyaya aşağıdaki formatta ekleme yapınız:

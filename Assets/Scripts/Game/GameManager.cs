@@ -505,6 +505,8 @@ namespace Game
             {
                 UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(bgRt);
             }
+
+            AlignActiveSlotsWithRoads();
         }
 
         private IEnumerator LockLanesLayoutCoroutine()
@@ -543,6 +545,96 @@ namespace Game
                     hlg.enabled = true;
                 }
             }
+
+            AlignActiveSlotsWithRoads();
+        }
+
+        /// <summary>
+        /// Her bir aktif savaş slotunun (ActiveSlot_i) X eksenindeki konumunu ve genişliğini,
+        /// tam önündeki düşman koridoruyla (EnemyRoads_i) birebir hizalar ve kilitler.
+        /// Bir slot yok edilse veya kule taşınsa dahi koridor ile slot hizası kesinlikle korunur.
+        /// </summary>
+        public void AlignActiveSlotsWithRoads()
+        {
+            if (activeSlots == null || activeSlots.Count == 0 || enemyRoads == null || enemyRoads.Count == 0)
+            {
+                return;
+            }
+
+            if (activeTowersBgTransform != null)
+            {
+                var hlg = activeTowersBgTransform.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+                if (hlg != null)
+                {
+                    hlg.enabled = true;
+                    hlg.childControlWidth = true;
+                    hlg.childControlHeight = true;
+                    hlg.childForceExpandWidth = true;
+                    hlg.childForceExpandHeight = true;
+                }
+            }
+
+            int count = Mathf.Min(activeSlots.Count, enemyRoads.Count);
+            for (int i = 0; i < count; i++)
+            {
+                Transform slot = activeSlots[i];
+                Transform road = enemyRoads[i];
+                if (slot == null || road == null) continue;
+
+                // Her slot üzerinde LayoutElement olmasını sağlayarak eşit dağılımı garanti et
+                var le = slot.GetComponent<UnityEngine.UI.LayoutElement>();
+                if (le == null)
+                {
+                    le = slot.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+                }
+                le.ignoreLayout = false;
+                le.minWidth = 0f;
+                le.preferredWidth = -1f;
+                le.flexibleWidth = 1f;
+
+                var img = slot.GetComponent<UnityEngine.UI.Image>();
+                if (img != null)
+                {
+                    img.enabled = true; // Layout motorunun slotu hesaba katması için açık kalır
+                    if (IsActiveSlotDestroyed(i))
+                    {
+                        img.color = new Color(0f, 0f, 0f, 0f);
+                    }
+                }
+
+                // Dünya X koordinatını doğrudan koridorun merkezine kilitler
+                float roadWorldX = road.position.x;
+                if (Mathf.Abs(slot.position.x - roadWorldX) > 0.001f)
+                {
+                    Vector3 sp = slot.position;
+                    sp.x = roadWorldX;
+                    slot.position = sp;
+                }
+            }
+        }
+
+        private void LateUpdate()
+        {
+            // Savaş veya hazırlık sırasında slotların koridorlarla hizasını her frame kesin olarak kilitli tut
+            if (activeSlots != null && enemyRoads != null && activeSlots.Count > 0 && enemyRoads.Count > 0)
+            {
+                int count = Mathf.Min(activeSlots.Count, enemyRoads.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    Transform road = enemyRoads[i];
+                    Transform slot = activeSlots[i];
+                    if (road != null && slot != null)
+                    {
+                        float roadWorldX = road.position.x;
+                        if (Mathf.Abs(slot.position.x - roadWorldX) > 0.001f)
+                        {
+                            Vector3 p = slot.position;
+                            p.x = roadWorldX;
+                            slot.position = p;
+                        }
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -567,6 +659,7 @@ namespace Game
                         if (slotImage != null)
                         {
                             slotImage.enabled = true;
+                            slotImage.color = Color.white;
                         }
                         Collider2D slotCollider = activeSlots[i].GetComponent<Collider2D>();
                         if (slotCollider != null)
@@ -592,6 +685,8 @@ namespace Game
                     }
                 }
             }
+
+            AlignActiveSlotsWithRoads();
         }
 
         /// <summary>
@@ -782,11 +877,12 @@ namespace Game
                     }
                 }
 
-                // Slot objesini kapatmak yerine sadece slotun kendi görselini gizle ve etkileşimini kapat (Boyutlar bozulmaz!)
+                // Slot objesini kapatmak veya Image'ı disable etmek yerine şeffaf yap (Boyutlar ve Layout bozulmaz!)
                 UnityEngine.UI.Image slotImage = slot.GetComponent<UnityEngine.UI.Image>();
                 if (slotImage != null)
                 {
-                    slotImage.enabled = false;
+                    slotImage.enabled = true;
+                    slotImage.color = new Color(0f, 0f, 0f, 0f);
                 }
 
                 Collider2D slotCollider = slot.GetComponent<Collider2D>();
@@ -804,13 +900,14 @@ namespace Game
                 Transform road = enemyRoads[laneIndex];
                 if (road != null)
                 {
-                    // Yol üzerindeki canlı düşmanları durdur / temizle
+                    // Yol üzerindeki canlı düşmanları durdur / temizle ve canlı listeden çıkar
                     Enemy[] enemiesOnRoad = road.GetComponentsInChildren<Enemy>();
                     for (int i = 0; i < enemiesOnRoad.Length; i++)
                     {
                         if (enemiesOnRoad[i] != null)
                         {
                             enemiesOnRoad[i].gameObject.SetActive(false);
+                            _livingEnemies.Remove(enemiesOnRoad[i]);
                         }
                     }
 
@@ -819,13 +916,18 @@ namespace Game
                 }
             }
 
+            AlignActiveSlotsWithRoads();
             OnActiveSlotDestroyed?.Invoke(laneIndex, slot);
 
             // K02 / İ02: En az bir koridor ayaktayken savaş sürer. Altı koridorun tamamı kaybedildiğinde yenilgi tetiklenir.
             if (_destroyedActiveSlotIndices.Count >= totalLanes)
             {
                 TriggerDefeat(DefeatReason.AllLanesLost);
+                return;
             }
+
+            // Düşmanlar aktif slotu yok ettikten sonra disable olduğunda, dalgalar bitmişse ve kalan düşman yoksa yenilgi kontrolü yap
+            CheckVictoryCondition();
         }
 
         /// <summary>
@@ -894,17 +996,32 @@ namespace Game
         }
 
         /// <summary>
-        /// Tüm düşmanlar spawn edilmiş ve hayatta kalan düşman kalmamışsa zafer durumunu tetikler.
+        /// Tüm düşmanlar spawn edilmiş ve hayatta kalan düşman kalmamışsa zafer veya yenilgi durumunu tetikler.
+        /// Kural 2: Düşmanlar aktif slotu yok ettikten sonra disable olduğundan, düşman dalgaları tamamen bittikten
+        /// sonra hedef düşman sayısına erişilemediğinde seviye doğrudan failed olur.
         /// </summary>
         public void CheckVictoryCondition()
         {
             if (CurrentPhase != GamePhase.Combat || _isDefeated)
                 return;
 
+            // Sahnede inaktif olan, ölmüş veya null olan düşman referanslarını temizle
+            _livingEnemies.RemoveAll(e => e == null || !e.gameObject.activeInHierarchy || (e.HealthController != null && e.HealthController.IsDead));
+
             int targetCount = TotalEnemiesCount;
+
+            // Düşman dalgaları tamamen bitmiş ve sahnede canlı düşman kalmamışsa
             if (_currentEnemyIndex >= targetCount && _livingEnemies.Count == 0)
             {
-                TriggerVictory();
+                if (_killedEnemiesCount >= targetCount)
+                {
+                    TriggerVictory();
+                }
+                else
+                {
+                    Debug.LogWarning($"[{nameof(GameManager)}] Düşman dalgaları bitti ancak hedef düşman sayısına ulaşılamadı! (Öldürülen: {_killedEnemiesCount}/{targetCount}). Seviye failed ediliyor.");
+                    TriggerDefeat(DefeatReason.EnemyTargetNotReached);
+                }
             }
         }
 
@@ -1013,7 +1130,7 @@ namespace Game
 
         public void ClearAllEnemiesInScene()
         {
-            Enemy[] enemies = FindObjectsByType<Enemy>(FindObjectsSortMode.None);
+            Enemy[] enemies = FindObjectsByType<Enemy>(FindObjectsInactive.Include);
             for (int i = 0; i < enemies.Length; i++)
             {
                 if (enemies[i] != null)
@@ -2025,6 +2142,17 @@ namespace Game
             _currentEnemyIndex = enemiesSpawnedSoFar;
             _enemySpawnCoroutine = null;
             OnAllEnemiesSpawned?.Invoke();
+
+            // Tüm dalgalar üretildi. Sahnede kalan son canlı düşmanların tamamlanmasını bekle
+            while (CurrentPhase == GamePhase.Combat && _remainingCombatTime > 0f && !_isDefeated)
+            {
+                _livingEnemies.RemoveAll(e => e == null || !e.gameObject.activeInHierarchy || (e.HealthController != null && e.HealthController.IsDead));
+                if (_livingEnemies.Count == 0)
+                {
+                    break;
+                }
+                yield return new WaitForSeconds(0.2f);
+            }
 
             CheckVictoryCondition();
         }
