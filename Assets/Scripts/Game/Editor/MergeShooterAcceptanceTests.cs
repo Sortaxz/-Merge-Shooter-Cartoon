@@ -672,6 +672,63 @@ namespace Tests
 
             Object.DestroyImmediate(enemyBulletObj);
         }
+
+        [Test]
+        public void Requirement_ActiveSlot_And_EnemyRoad_RemainAligned_WhenActiveSlotIsDestroyed()
+        {
+            // Koridor 2 aktif slotunu imha et
+            int lane = 2;
+            Transform road = _roads[lane];
+            Transform slot = _activeSlots[lane];
+
+            // Başlangıçta hizalı olduklarını doğrula
+            road.position = new Vector3(150f, 200f, 0f);
+            slot.position = new Vector3(150f, -100f, 0f);
+            _gameManager.AlignActiveSlotsWithRoads();
+
+            Assert.AreEqual(road.position.x, slot.position.x, 0.01f, "Başlangıçta slot ile road aynı hizada olmalıdır.");
+
+            // Slot yok edildiğinde
+            _gameManager.DestroyActiveSlot(lane);
+
+            Assert.IsTrue(_gameManager.IsActiveSlotDestroyed(lane), "Slot yok edilmiş olmalıdır.");
+            var img = slot.GetComponent<UnityEngine.UI.Image>();
+            Assert.IsNotNull(img);
+            Assert.IsTrue(img.enabled, "Layout hesaplamasını bozmamak için Image enabled kalmalıdır.");
+            Assert.AreEqual(0f, img.color.a, 0.01f, "Yok edilen slot tamamen şeffaf olmalıdır.");
+
+            // Hizanın korunduğunu doğrula
+            Assert.AreEqual(road.position.x, slot.position.x, 0.01f, "Slot yok edildikten sonra da road ile birebir aynı hizada kalmalıdır.");
+        }
+
+        [Test]
+        public void Requirement_EnemyTargetNotReached_TriggersDefeat_WhenWavesComplete()
+        {
+            _gameManager.StartCombatPhase();
+
+            // Sahnede 2 düşman doğur
+            Transform road = _roads[0];
+            Enemy enemy1 = _gameManager.CreateEnemyAtRoad(road, 0, _enemyDataSO);
+            Enemy enemy2 = _gameManager.CreateEnemyAtRoad(road, 0, _enemyDataSO);
+
+            // 1. düşman aktif slotu yok ederek disable olsun (öldürülmedi!)
+            enemy1.gameObject.SetActive(false);
+            _gameManager.DestroyActiveSlot(0);
+
+            // 2. düşman oyuncu tarafından öldürülsün
+            enemy2.HealthController.TakeDamage(99999f);
+
+            // Dalgalar bitmiş gibi simüle et
+            typeof(GameManager).GetField("_currentEnemyIndex", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                ?.SetValue(_gameManager, _gameManager.TotalEnemiesCount);
+
+            // Zafer/Yenilgi kontrolünü çalıştır
+            _gameManager.CheckVictoryCondition();
+
+            // Hedef sayıya erişilemediği için oyun yenilgiyle bitmeli
+            Assert.IsTrue(_gameManager.IsDefeated, "Hedef düşman sayısına erişilemediğinde seviye failed olmalıdır.");
+            Assert.AreEqual(GamePhase.Defeat, _gameManager.CurrentPhase, "Oyun Defeat evresine geçmiş olmalıdır.");
+        }
         #endregion
     }
 }

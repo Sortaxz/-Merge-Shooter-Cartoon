@@ -7,7 +7,8 @@ namespace Game.Data
     {
         None = 0,
         AllLanesLost = 1,
-        TimeOut = 2
+        TimeOut = 2,
+        EnemyTargetNotReached = 3
     }
 
     /// <summary>

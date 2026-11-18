@@ -105,7 +105,18 @@ namespace UI
 
             if (titleText != null)
             {
-                titleText.text = reason == DefeatReason.TimeOut ? "ZAMAN TÜKENDİ!" : "SAVUNMA ÇÖKTÜ!";
+                if (reason == DefeatReason.TimeOut)
+                {
+                    titleText.text = "ZAMAN TÜKENDİ!";
+                }
+                else if (reason == DefeatReason.EnemyTargetNotReached)
+                {
+                    titleText.text = "GÖREV BAŞARISIZ!";
+                }
+                else
+                {
+                    titleText.text = "SAVUNMA ÇÖKTÜ!";
+                }
             }
 
             if (reasonText != null)
@@ -113,6 +124,10 @@ namespace UI
                 if (reason == DefeatReason.TimeOut)
                 {
                     reasonText.text = "Verilen süre bitti ancak hatta hala düşmanlar vardı!";
+                }
+                else if (reason == DefeatReason.EnemyTargetNotReached)
+                {
+                    reasonText.text = $"Düşman dalgaları sona erdi ancak hedef düşman sayısına ({killedEnemies}/{totalEnemies}) ulaşılamadı!";
                 }
                 else
                 {
