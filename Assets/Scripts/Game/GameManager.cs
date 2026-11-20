@@ -27,7 +27,7 @@ namespace Game
     /// </summary>
     public class GameManager : MonoBehaviour
     {
-        public static GameManager Instance { get; private set; }
+        public static GameManager Instance { get; set; }
 
         [Header("Gameplay Data (Scriptable Object)")]
         [Tooltip("Gameplay kule, düşman, pozisyon ve prefab verilerini barındıran ScriptableObject.")]
@@ -103,6 +103,18 @@ namespace Game
 
         public int CurrentWaveNumber { get; private set; } = 1;
         public int TotalWavesCount { get; private set; } = 1;
+
+        public Transform ActiveTowersBgTransform
+        {
+            get => activeTowersBgTransform;
+            set => activeTowersBgTransform = value;
+        }
+
+        public Transform EnemyRoadsParent
+        {
+            get => enemyRoadsParent;
+            set => enemyRoadsParent = value;
+        }
 
         public DefeatPopupController DefeatPopupUI
         {
@@ -256,6 +268,15 @@ namespace Game
                 if (vfx == null)
                 {
                     Debug.LogWarning($"[{nameof(GameManager)}] Sahnede RewardVFXManager bulunamadı! Lütfen Editörde ekleyin.");
+                }
+            }
+
+            if (AudioManager.Instance == null)
+            {
+                AudioManager am = FindAnyObjectByType<AudioManager>();
+                if (am == null)
+                {
+                    gameObject.AddComponent<AudioManager>();
                 }
             }
         }
@@ -480,6 +501,7 @@ namespace Game
 
             if (activeTowersBgTransform != null)
             {
+                activeTowersBgTransform.SetAsFirstSibling();
                 activeSlots.Clear();
                 for (int i = 0; i < activeTowersBgTransform.childCount; i++)
                 {
@@ -955,7 +977,7 @@ namespace Game
             }
             else
             {
-                Debug.LogError($"[{nameof(GameManager)}] Sahnede DefeatPopupController bulunamadı!");
+                Debug.LogWarning($"[{nameof(GameManager)}] Sahnede DefeatPopupController bulunamadı!");
             }
 
             OnDefeat?.Invoke(LostLaneCount);

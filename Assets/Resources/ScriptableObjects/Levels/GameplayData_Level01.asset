@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Game.Data.GameplayData
   gameplayId: Level_01_Green_Outskirts
   towerCount: 2
-  enemyCount: 14
+  enemyCount: 4
   waveCount: 4
   timeLimit: 45
   defaultTowerPrefab: {fileID: 5788786023262044159, guid: ce6743d5c646f4454a77e14a04dd7d79, type: 3}

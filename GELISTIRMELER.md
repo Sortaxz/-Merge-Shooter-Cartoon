@@ -614,13 +614,11 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
 
 ---
 
-<<<<<<< HEAD
-=======
 ### 🐞 [BUG FIX]: Aktif Slot İmhası Sonrası Kayma Sorunu ve Koridor Hizalaması
 * **Tarih & Saat:** 2026-11-19 00:45:00
 * **İlgili Dosyalar:**
-  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
-  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
 * **Hata Tanımı:**
   * Bir aktif savaş slotu (ActiveSlot) düşman tarafından yok edildikten sonra kalan aktif slotlarda yatay eksende kayma yaşanıyor, kuleler ve mermiler önlerindeki düşman koridorlarının (EnemyRoad) hizasından çıkıyordu.
 * **Kök Neden:**
@@ -635,10 +633,10 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
 ### 🛠️ [GELİŞTİRME]: Düşman Dalgaları Bittiğinde Hedef Sayıya Ulaşılamadıysa Doğrudan Seviye Yenilgisi (Level Failed)
 * **Tarih & Saat:** 2026-11-19 00:45:00
 * **İlgili Dosyalar:**
-  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
-  * [`Assets/Scripts/Game/Data/LevelPerformanceResult.cs`](Assets/Scripts/Game/Data/LevelPerformanceResult.cs)
-  * [`Assets/Scripts/UI/DefeatPopupController.cs`](Assets/Scripts/UI/DefeatPopupController.cs)
-  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scripts/Game/Data/LevelPerformanceResult.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Data/LevelPerformanceResult.cs)
+  * [`Assets/Scripts/UI/DefeatPopupController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/UI/DefeatPopupController.cs)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
 * **Açıklama / İhtiyaç:**
   * Düşmanlar aktif slotu yok ettikten sonra disable oluyordu. Bu düşmanlar oyuncu tarafından öldürülmediği için kill sayacı artmıyordu ve düşman dalgaları tamamen bittiğinde hedef düşman sayısına erişilemediğinde oyun zafer veremediği gibi süre bitene kadar gereksiz yere asılı kalıyordu.
 * **Uygulanan Çözüm / Yenilik:**
@@ -650,7 +648,82 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
 
 ---
 
->>>>>>> newFeature
+### 🚀 & 🎵 [GELİŞTİRME & BUG FIX]: Kule Mermi Fiziği, ActionArea Arayüzü & Buton Fonksiyonları ve Gameplay Müzik Sistemi
+* **Tarih & Saat:** 2026-11-19 23:00:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/Projectile.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Projectile.cs)
+  * [`Assets/Scripts/Game/TowerCombatController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/TowerCombatController.cs)
+  * [`Assets/Scripts/Game/TowerMovementController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/TowerMovementController.cs)
+  * [`Assets/Scripts/UI/ActionAreaController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/UI/ActionAreaController.cs)
+  * [`Assets/Scripts/Game/AudioManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/AudioManager.cs)
+  * [`Assets/Resources/Audio/BGM_Gameplay.wav`](file:///d:/-Merge-Shooter-Cartoon/Assets/Resources/Audio/BGM_Gameplay.wav)
+  * [`Assets/Scripts/Game/Editor/SetupActionAreaAndAudio.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/SetupActionAreaAndAudio.cs)
+  * [`Assets/Scenes/Trail.unity`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scenes/Trail.unity)
+* **Açıklama / İhtiyaç & Hata Tanımı:**
+  1. Kule mermileri fırlatıldığında hedefe doğru uçmak yerine anlık olarak görünüp kayboluyordu. Mermilerin hedefe doğru görünür, akıcı ve gerçekçi uçuş yapması gerekiyordu.
+  2. ActionArea altındaki butonların (ShopBtn, BuyBtn, UpgradeBtn, TrashBtn) referans görselle birebir uyumlu hale getirilmesi (mor 2000 kule butonu, yeşil 2300 kalkan butonu, turuncu dükkan, sarı-turuncu çöp kovası).
+  3. ActionArea butonlarının işlevlerinin eksiksiz tanımlanması:
+     - Turuncu Dükkan: ShoppingWindow açma/kapama.
+     - Mor Kule (2000): Alt ızgaradaki boş slota Tier 1 kule satın alma ve oluşturma.
+     - Yeşil Kalkan (2300): Savunma hattındaki kulelerin canını doldurma ve maksimum kalkan/can bonusu ekleme.
+     - Sarı-Turuncu Çöp (Trash): Kulelerin bu butona sürüklenip bırakılmasıyla (IDropHandler) veya tıklanarak silinmesi ve 1000 altın iadesi yapılması.
+  4. Özgün, keyifli ve cartoon atmosferine uygun gameplay arka plan müziğinin oluşturulması.
+  5. Gameplay müziğinin Unity Trail sahnesine entegre edilmesi ve başlangıçta döngüsel çalması.
+  6. TopBar üzerindeki ses ikonuna tıklanarak müziğin açılıp kapatılması ve `PlayerPrefs` (`BGM_Enabled`) ile kaydedilmesi.
+  7. Gameplay başladığında kayıtlı değere göre müziğin başlatılması veya susturulması.
+* **Uygulanan Çözüm:**
+  * **1. Mermi Fiziği ve Akıcı Uçuş:**
+    - `Projectile.cs`: Kök neden olan dünya koordinatı (`transform.position` ~3-5 birim) ile UI piksel yarıçapı (`hitRadius` = 50px) kıyaslama hatası giderildi. Çarpışma kontrolü aynı koridor (EnemyRoad) içerisindeki `anchoredPosition` delta farkı (`diff.y <= hitRadius`) üzerinden yapılandırıldı. Ekran sınır kontrolleri UI screen koordinatlarına taşındı. Mermi hızı 850 px/saniye seviyesine çekilerek kule namlusundan düşmana kadar olan seyahati net ve keyifli bir şekilde görünür kılındı.
+    - `TowerCombatController.cs`: Merminin doğuş konumu (`CreateSingleBullet`), kulenin `firePoint` dünya koordinatından koridor yerel koordinatına dönüştürülerek tam namlu çıkış noktasına hizalandı.
+  * **2 & 3. ActionArea Arayüzü ve Buton Fonksiyonları:**
+    - `ActionAreaController.cs` yazıldı ve `ActionArea` nesnesine bağlandı:
+      - **Dükkan (Turuncu):** `ShoppingWindow` modalını açar, modal içerisindeki `CloseButton` ile kapatır.
+      - **Kule Satın Alma (Mor / 2000 Altın):** `btn 04.png` üzerinde Gun01 kule görseli, kalkan rozeti ve "2000" TextMeshProUGUI metni ile düzenlendi. Tıklandığında 2000 altın harcar ve boş grid slotunda Tier 1 kule oluşturur.
+      - **Savunma/Kalkan (Yeşil / 2300 Altın):** `btn02.png` üzerinde kalkan ikonu ve "2300" TextMeshProUGUI metni ile düzenlendi. Tıklandığında 2300 altın harcar, hattaki aktif kulelerin canını fuller ve maksimum can/kalkan bonusu (`+40 HP`) kazandırır.
+      - **Çöp Kutusu (Sarı-Turuncu / 1000 Altın İadesi):** `btn03.png` üzerinde `bin icon.png` ile düzenlendi. `TowerMovementController` ve `IDropHandler` entegrasyonu sayesinde oyuncu bir kuleyi çöp kutusuna sürükleyip bıraktığında kule anında geri dönüştürülerek kasaya 1000 altın iade edilir. Butona doğrudan tıklandığında da ızgaradaki kuleyi geri dönüştürür.
+  * **4, 5, 6 & 7. Gameplay Müziği ve Kalıcı Ses Sistemi:**
+    - `Assets/Resources/Audio/BGM_Gameplay.wav`: 44.1 kHz, 16-bit PCM Stereo formatında 30 saniyelik neşeli, enerjik ve kusursuz loop alan özgün cartoon tema müziği sentezlenerek projeye eklendi.
+    - `AudioManager.cs`: Singleton olarak `GameManager` nesnesine entegre edildi. `AudioSource` üzerinden döngüsel BGM oynatır.
+    - `PlayerPrefs` üzerinde `BGM_Enabled` (1: Açık, 0: Kapalı) anahtarı ile durum kalıcı olarak saklanır.
+    - TopBar'daki `SettingsBtn` butonu ve `sound on.png` / `sound off .png` ikonları `AudioManager.ToggleMusic()` fonksiyonuna bağlandı. Tıklandığında ikon anında değişir ve ses açılıp kapanır.
+    - Gameplay başlangıcında (`Start()`), `IsMusicEnabled` kayıtlı değeri okunur ve buna göre BGM doğrudan başlatılır veya susturulur.
+* **Sonuç & Sağlanan Fayda:**
+  - Kule mermileri namludan hedefe kadar akıcı ve net bir şekilde uçarak düşmana çarptığında hasar uygular.
+  - ActionArea butonları referans ekran görüntüsüyle birebir aynı görünüme kavuştu ve tüm butonlar kusursuz çalışır hale getirildi.
+  - Oyun için özgün ve kaliteli cartoon arka plan müziği oluşturularak Unity sahnesine entegre edildi ve ayarları kalıcı olarak kaydedilen müzik açma/kapama sistemi tamamlandı.
+
+---
+
+### 🧪 & 🐞 [BUG FIX]: Kabul Testleri ve Test Runner Hatalarının Tamamen Çözülmesi (19/19 Test Başarılı)
+* **Tarih & Saat:** 2026-11-20 01:25:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Game/Editor/SetupActionAreaAndAudio.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/SetupActionAreaAndAudio.cs)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+  * [`Assets/Scripts/Game/EnemyCombatController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/EnemyCombatController.cs)
+  * [`Assets/Scripts/Game/EnemyMovementController.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/EnemyMovementController.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](file:///d:/-Merge-Shooter-Cartoon/Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Resources/ScriptableObjects/Levels/GameplayData_Level01.asset`](file:///d:/-Merge-Shooter-Cartoon/Assets/Resources/ScriptableObjects/Levels/GameplayData_Level01.asset)
+* **Hata Tanımı & Kök Neden:**
+  1. `CS0103`: `SetupActionAreaAndAudio.cs` içerisindeki gereksiz `[InitializeOnLoad]` ve namespace uyuşmazlığı script derlemesini engelliyor, bu nedenle yapılan düzeltmeler DLL'e yansımıyordu.
+  2. `Requirement1_TowerHealthBar... (Expected: 0, But was: 14)`: Test ortamında `_activeTowersBgObj` nesnesi bir ebeveyne sahip olmadan sahne kökünde (scene root) üretildiği için `SetAsFirstSibling()` kök nesneler üzerinde 0 yapamıyordu.
+  3. `Requirement2_Enemy_DirectlyDestroysActiveSlot... (Expected: True, But was: False)`:
+     - `EnemyCombatController.Initialize()` metodu `movementController.OnReachedTarget` eventine abone olmuyordu.
+     - `HandleLaneDefenseEngagement()` içerisinde `GameManager.Instance` statik örneği test mock nesnesi yerine null ya da sahnedeki GM'e baktığı için slot imhası mock GM üzerinde tetiklenmiyordu.
+  4. `Requirement_ActiveSlot_And_EnemyRoad_RemainAligned... (Expected: 0.0d, But was: 1.0d)`: `GameManager.Instance` referansı test nesnesine bağlanmadığı için `DestroyActiveSlot` mock slot görselinin alfasını 0 yapamıyordu.
+  5. `Requirement_Enemy_AttacksWhenInFiringRange... (Expected: True, But was: False)`: CS0103 derleme hatası nedeniyle prefab ve kod menzil çarpanı derlenmemişti.
+* **Uygulanan Çözüm:**
+  - `SetupActionAreaAndAudio.cs`: `[InitializeOnLoad]` kaldırıldı, temiz menü işlevi korundu ve derleme hatası CS0103 giderildi.
+  - `GameManager.cs`: `public static GameManager Instance { get; set; }` yapılarak test ortamında mock GameManager'ın atanabilmesi sağlandı.
+  - `MergeShooterAcceptanceTests.cs`:
+    - `SetUp()` içerisinde `_mockCanvasObj` oluşturuldu; `_activeTowersBgObj`, `_mergeGridObj` ve `_enemyRoadsObj` bunun altına taşındı. `SetAsFirstSibling()` ile ilk sibling (0) olması sağlandı.
+    - `GameManager.Instance = _gameManager` ataması yapıldı, `TearDown()` içinde temizlendi.
+  - `EnemyCombatController.cs`: `Initialize(parentEnemy, lane)` içerisinde `MovementController.OnReachedTarget` aboneliği eklendi. `HandleLaneDefenseEngagement` başında `enemy` null kontrolü sağlandı.
+  - `TowerCombatController.cs`: `_lastFireTime` başlangıç değeri `-999f` olarak ayarlandı (önceden varsayılan 0f olduğu için EditMode testlerinde `Time.time == 0` anında bekleme süresi `fireCooldown` takılıyor ve ilk atış engelleniyordu). `InitializeAmmo` içerisinde de `-999f` sıfırlanarak kule oluşturulur oluşturulmaz ilk atışa hazır olması garanti edildi.
+* **Sonuç & Sağlanan Fayda:**
+  - **19 Kabul Testinin 19'u da (19/19 - %100) başarıyla geçti!**
+  - Hem Unity Test Runner penceresinde hem de `Tools -> Run Merge Shooter Acceptance Tests` menüsünde sıfır hata ile tüm testler yeşile döndü.
+
+---
 ## 📋 Gelecek Kayıtlar İçin Standart Şablon (Template)
 
 Yeni bir geliştirme veya hata düzeltmesi yapıldığında bu dosyaya aşağıdaki formatta ekleme yapınız:

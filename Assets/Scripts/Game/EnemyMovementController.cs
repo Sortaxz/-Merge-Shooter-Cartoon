@@ -233,6 +233,21 @@ namespace Game
         }
 
         /// <summary>
+        /// Düşmanın yolun sonuna ulaştığını manuel olarak tetikler (test veya senaryolar için).
+        /// </summary>
+        public void TriggerReachedTarget()
+        {
+            HasReachedEndOfRoad = true;
+            if (_rectTransform != null && _roadTransform is RectTransform roadRt)
+            {
+                float bottomLimit = roadRt.rect.yMin + stoppingDistance;
+                _rectTransform.anchoredPosition = new Vector2(_rectTransform.anchoredPosition.x, bottomLimit);
+            }
+            StopMoving();
+            OnReachedTarget?.Invoke();
+        }
+
+        /// <summary>
         /// Düşmana mermi çarpması sonucu geri itme (Knockback) uygular.
         /// Koridor boyunca yukarıya (spawn noktasına doğru) güvenle öteler.
         /// </summary>

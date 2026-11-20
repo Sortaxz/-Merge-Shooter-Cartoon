@@ -26,9 +26,9 @@ namespace Game
 
         [Header("Hareket Parametreleri")]
         [Tooltip("Merminin fiziksel uçuş hızı (Birim / saniye).")]
-        [SerializeField] private float speed = 1500f;
+        [SerializeField] private float speed = 850f;
         [Tooltip("Düşmana çarpma algılama mesafesi (piksel).")]
-        [SerializeField] private float hitRadius = 50f;
+        [SerializeField] private float hitRadius = 36f;
 
         [Header("Temel Hasar")]
         [Tooltip("Merminin hedefe uygulayacağı temel hasar miktarı.")]
@@ -167,7 +167,7 @@ namespace Game
         {
             _target = target;
             damage = damageAmount;
-            speed = projectileSpeed > 100f ? projectileSpeed : 1500f;
+            speed = projectileSpeed > 100f ? projectileSpeed : 850f;
             _laneIndex = lane;
             _roadTransform = road;
             knockbackDistance = knockback;
@@ -185,6 +185,11 @@ namespace Game
             if (lifetime <= 0.1f)
             {
                 lifetime = 3.5f;
+            }
+
+            if (rectTransform == null)
+            {
+                rectTransform = GetComponent<RectTransform>();
             }
 
             if (_roadTransform != null)
@@ -265,8 +270,9 @@ namespace Game
                 return;
             }
 
-            // 2. Ekran dışı sınır kontrolü: Dünya / Ekran yüksekliğini aştıysa derhal havuza iade
-            if (transform.position.y > Screen.height + 120f)
+            // 2. Ekran dışı sınır kontrolü: Ekranın çok üstüne çıktıysa havuza iade
+            Vector2 screenPos = RectTransformUtility.WorldToScreenPoint(null, transform.position);
+            if (screenPos.y > Screen.height + 150f)
             {
                 ReturnToPool();
                 return;
@@ -398,24 +404,29 @@ namespace Game
 
         private bool IsCloseEnoughToEnemy(Enemy enemy)
         {
+            if (rectTransform == null) rectTransform = GetComponent<RectTransform>();
             if (enemy == null || rectTransform == null) return false;
 
-            // 1. Doğrudan mesafe kontrolü (Screen / World)
-            float dist = Vector2.Distance(transform.position, enemy.transform.position);
-            if (dist <= hitRadius * 1.5f)
-            {
-                return true;
-            }
-
-            // 2. Aynı yol (EnemyRoad) içerisindeki düşey hizalanma kontrolü
+            // 1. Aynı yol (EnemyRoad) içerisindeki koridor ve mesafe kontrolü (Canvas UI koordinatları)
             RectTransform enemyRect = enemy.GetComponent<RectTransform>();
             if (enemyRect != null && transform.parent == enemy.transform.parent)
             {
                 Vector2 diff = enemyRect.anchoredPosition - rectTransform.anchoredPosition;
-                bool horiz = Mathf.Abs(diff.x) <= hitRadius * 1.5f;
-                // Mermi yukarı doğru uçarken düşmana ulaştığında veya çok az geçtiğinde tetiklenir
-                bool vert = diff.y <= hitRadius && diff.y >= -(hitRadius * 1.2f);
+                // Mermi aynı koridorda olmalı
+                bool horiz = Mathf.Abs(diff.x) <= hitRadius * 1.25f;
+                // Mermi aşağıdan yukarıya doğru gittiği için düşmana ulaştığında (diff.y <= hitRadius)
+                // ve arkasında kalmadığında (diff.y >= -hitRadius)
+                bool vert = diff.y <= hitRadius && diff.y >= -hitRadius;
                 if (horiz && vert) return true;
+                return false;
+            }
+
+            // 2. Farklı hiyerarşilerde iseler ekran koordinatları (Screen Point) üzerinden piksel mesafesi kontrolü
+            Vector2 screenBullet = RectTransformUtility.WorldToScreenPoint(null, transform.position);
+            Vector2 screenEnemy = RectTransformUtility.WorldToScreenPoint(null, enemy.transform.position);
+            if (Vector2.Distance(screenBullet, screenEnemy) <= hitRadius)
+            {
+                return true;
             }
 
             return false;

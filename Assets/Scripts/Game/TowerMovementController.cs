@@ -243,6 +243,12 @@ namespace Game
 
             Vector2 pointerPos = eventData != null ? eventData.position : (Vector2)Input.mousePosition;
 
+            // 0. Çöp Kutusu / Geri Dönüşüm (Trash) Alanına Bırakıldı mı?
+            if (UI.ActionAreaController.Instance != null && UI.ActionAreaController.Instance.TryRecycleDroppedTower(pointerPos, tower))
+            {
+                return;
+            }
+
             // 1. En uygun hedef slotu tespit et (MergeGrid ve ActiveTowersBG dahil)
             Transform targetSlot = FindBestSlot(pointerPos);
             if (targetSlot != null && GameManager.Instance != null && GameManager.Instance.IsSlotDestroyed(targetSlot))
@@ -394,7 +400,7 @@ namespace Game
             _snapCoroutine = null;
         }
 
-        private void StopSnapAnimation()
+        public void StopSnapAnimation()
         {
             if (_snapCoroutine != null)
             {

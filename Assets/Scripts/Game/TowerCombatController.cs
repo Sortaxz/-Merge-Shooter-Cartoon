@@ -42,7 +42,7 @@ namespace Game
         #region Runtime State
         private Enemy _currentTarget;
         private int _currentAmmo;
-        private float _lastFireTime;
+        private float _lastFireTime = -999f;
         private bool _isReloading;
         private Coroutine _reloadCoroutine;
         private bool _isBeamDisabledOnFire = false;
@@ -259,6 +259,7 @@ namespace Game
         public void InitializeAmmo()
         {
             _currentAmmo = MagazineCapacity;
+            _lastFireTime = -999f;
             _isReloading = false;
             if (_reloadCoroutine != null)
             {
@@ -655,10 +656,23 @@ namespace Game
                 rt.pivot = new Vector2(0.5f, 0.5f);
                 rt.sizeDelta = size;
 
-                // Yolun alt sınırından namlu hizasında başlat
+                // Yolun ve namlu çıkış noktasının hizasında mermiyi başlat
                 RectTransform roadRect = road != null ? road.GetComponent<RectTransform>() : null;
-                float startY = roadRect != null ? roadRect.rect.yMin + 30f : -350f;
-                rt.anchoredPosition = new Vector2(offset.x, startY + offset.y);
+                Vector2 startPos = new Vector2(offset.x, -350f + offset.y);
+                if (roadRect != null)
+                {
+                    Vector3 spawnWorldPos = firePoint != null ? firePoint.position : transform.position;
+                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(roadRect, RectTransformUtility.WorldToScreenPoint(null, spawnWorldPos), null, out Vector2 localPoint))
+                    {
+                        startPos = new Vector2(offset.x + localPoint.x, localPoint.y + offset.y);
+                    }
+                    else
+                    {
+                        float startY = roadRect.rect.yMin + 30f;
+                        startPos = new Vector2(offset.x, startY + offset.y);
+                    }
+                }
+                rt.anchoredPosition = startPos;
             }
 
             bulletObj.SetActive(true);
@@ -667,7 +681,7 @@ namespace Game
 
         private float GetTierDefaultProjectileSpeed(int tier)
         {
-            return 1400f + (tier - 1) * 80f;
+            return 850f + (tier - 1) * 60f;
         }
 
         private float GetTierDefaultKnockback(int tier)

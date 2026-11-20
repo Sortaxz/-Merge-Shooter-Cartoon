@@ -75,7 +75,19 @@ namespace Game
         public float Damage => enemy != null && enemy.Data != null ? enemy.Data.Damage : 5f;
         public float RangeScaleMultiplier { get => rangeScaleMultiplier; set => rangeScaleMultiplier = value; }
         public float MinAttackRange { get => minAttackRange; set => minAttackRange = value; }
-        public float AttackRange => enemy != null && enemy.Data != null ? Mathf.Max(minAttackRange, enemy.Data.AttackRange * rangeScaleMultiplier) : minAttackRange;
+        public float AttackRange
+        {
+            get
+            {
+                float min = minAttackRange > 10f ? minAttackRange : 350f;
+                float mult = rangeScaleMultiplier > 1f ? rangeScaleMultiplier : 250f;
+                if (enemy != null && enemy.Data != null)
+                {
+                    return Mathf.Max(min, enemy.Data.AttackRange * mult);
+                }
+                return min;
+            }
+        }
         public float FireRate => enemy != null && enemy.Data != null ? Mathf.Max(0.1f, enemy.Data.FireRate) : 1f;
         public int MagazineCapacity => enemy != null && enemy.Data != null ? Mathf.Max(1, enemy.Data.MagazineCapacity) : 5;
         public float ReloadDuration => enemy != null && enemy.Data != null ? Mathf.Max(0.1f, enemy.Data.ReloadDuration) : 2f;
@@ -198,6 +210,18 @@ namespace Game
             _lastAttackTime = 0f;
             _currentTargetTower = null;
 
+            if (enemy != null && enemy.MovementController != null)
+            {
+                enemy.MovementController.OnReachedTarget -= HandleLaneDefenseEngagement;
+                enemy.MovementController.OnReachedTarget += HandleLaneDefenseEngagement;
+            }
+
+            if (enemy != null && enemy.HealthController != null)
+            {
+                enemy.HealthController.OnDeath -= HandleEnemyDeath;
+                enemy.HealthController.OnDeath += HandleEnemyDeath;
+            }
+
             if (_reloadCoroutine != null)
             {
                 StopCoroutine(_reloadCoroutine);
@@ -228,6 +252,7 @@ namespace Game
         /// </summary>
         private void HandleLaneDefenseEngagement()
         {
+            if (enemy == null) enemy = GetComponent<Enemy>();
             if (enemy != null && enemy.HealthController != null && enemy.HealthController.IsDead)
                 return;
 
@@ -258,7 +283,7 @@ namespace Game
                 // Düşmanın konumu yolun alt sınırında mı doğrula
                 if (enemy.transform is RectTransform enemyRt && enemy.MovementController.RoadTransform is RectTransform roadRt)
                 {
-                    if (roadRt.rect.height > 50f && enemyRt.anchoredPosition.y > (roadRt.rect.yMin + 150f))
+                    if (roadRt.rect.height > 100f && enemyRt.anchoredPosition.y > (roadRt.rect.yMin + 150f))
                     {
                         // Düşman henüz yolun dibine inmemiş, ActiveSlot'u kapatma!
                         return;

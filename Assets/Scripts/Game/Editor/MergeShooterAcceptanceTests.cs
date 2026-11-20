@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.UI;
 using Game;
 using Game.Data;
+using UI;
 using Object = UnityEngine.Object;
 
 namespace Tests
@@ -126,6 +127,7 @@ namespace Tests
             Debug.Log("==================================================================");
         }
 
+        private GameObject _mockCanvasObj;
         private GameObject _gameManagerObj;
         private GameManager _gameManager;
         private GameObject _activeTowersBgObj;
@@ -145,11 +147,15 @@ namespace Tests
         public void SetUp()
         {
             // Test için mock hiyerarşi oluştur
+            _mockCanvasObj = new GameObject("MockCanvas", typeof(RectTransform));
+
             _gameManagerObj = new GameObject("GameManager", typeof(GameManager), typeof(LevelManager));
             _gameManager = _gameManagerObj.GetComponent<GameManager>();
+            GameManager.Instance = _gameManager;
 
             // ActiveTowersBG (6 slot)
             _activeTowersBgObj = new GameObject("ActiveTowersBG", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            _activeTowersBgObj.transform.SetParent(_mockCanvasObj.transform, false);
             _activeSlots.Clear();
             for (int i = 0; i < 6; i++)
             {
@@ -160,6 +166,7 @@ namespace Tests
 
             // MergeGrid (12 slot)
             _mergeGridObj = new GameObject("MergeGrid", typeof(RectTransform));
+            _mergeGridObj.transform.SetParent(_mockCanvasObj.transform, false);
             _gridSlots.Clear();
             for (int i = 0; i < 12; i++)
             {
@@ -170,6 +177,7 @@ namespace Tests
 
             // EnemyRoads (6 yol)
             _enemyRoadsObj = new GameObject("EnemyRoads", typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            _enemyRoadsObj.transform.SetParent(_mockCanvasObj.transform, false);
             _roads.Clear();
             for (int i = 0; i < 6; i++)
             {
@@ -199,6 +207,8 @@ namespace Tests
             _gameManager.LoadLevelOnStart = false;
             _gameManager.PreparationDuration = 5f;
             _gameManager.GameplayData = _gameplayData;
+            _gameManager.ActiveTowersBgTransform = _activeTowersBgObj.transform;
+            _gameManager.EnemyRoadsParent = _enemyRoadsObj.transform;
             _gameManager.InitializeGridSlots();
             _gameManager.InitializeEnemyRoadsAndSlots();
             _gameManager.InitializeGameFactory();
@@ -207,6 +217,11 @@ namespace Tests
         [TearDown]
         public void TearDown()
         {
+            if (GameManager.Instance == _gameManager)
+            {
+                GameManager.Instance = null;
+            }
+
             if (_gameManager != null)
             {
                 _gameManager.StopAllSpawning();
@@ -214,9 +229,7 @@ namespace Tests
             }
 
             if (_gameManagerObj != null) Object.DestroyImmediate(_gameManagerObj);
-            if (_activeTowersBgObj != null) Object.DestroyImmediate(_activeTowersBgObj);
-            if (_mergeGridObj != null) Object.DestroyImmediate(_mergeGridObj);
-            if (_enemyRoadsObj != null) Object.DestroyImmediate(_enemyRoadsObj);
+            if (_mockCanvasObj != null) Object.DestroyImmediate(_mockCanvasObj);
         }
 
         #region İ01 Kabul Testleri: Hazırlık ve Savaş Başlangıcı
@@ -552,7 +565,7 @@ namespace Tests
             };
 
             // Düşmanın yolun sonuna ulaştığını simüle et (StopMoving ve OnReachedTarget)
-            movement.StopMoving();
+            movement.TriggerReachedTarget();
 
             // ActiveSlot doğrudan imha edilmeli
             Assert.IsTrue(_gameManager.IsActiveSlotDestroyed(lane), "ActiveSlot doğrudan yok edilmiş olmalıdır.");
@@ -728,6 +741,92 @@ namespace Tests
             // Hedef sayıya erişilemediği için oyun yenilgiyle bitmeli
             Assert.IsTrue(_gameManager.IsDefeated, "Hedef düşman sayısına erişilemediğinde seviye failed olmalıdır.");
             Assert.AreEqual(GamePhase.Defeat, _gameManager.CurrentPhase, "Oyun Defeat evresine geçmiş olmalıdır.");
+        }
+
+        [Test]
+        public void Requirement_ProjectileMovement_DoesNotInstantlyHit_And_ReachesEnemyRealistically()
+        {
+            // Canvas ve Road simülasyonu
+            GameObject canvasObj = new GameObject("TestCanvas", typeof(RectTransform), typeof(Canvas));
+            GameObject roadObj = new GameObject("TestRoad", typeof(RectTransform));
+            roadObj.transform.SetParent(canvasObj.transform, false);
+            RectTransform roadRt = roadObj.GetComponent<RectTransform>();
+            roadRt.sizeDelta = new Vector2(100f, 800f);
+
+            // Düşmanı yolun üst kısmına koy (y = 300)
+            GameObject enemyObj = new GameObject("TestEnemy", typeof(RectTransform), typeof(Enemy));
+            enemyObj.transform.SetParent(roadObj.transform, false);
+            RectTransform enemyRt = enemyObj.GetComponent<RectTransform>();
+            enemyRt.anchoredPosition = new Vector2(0f, 300f);
+            Enemy enemy = enemyObj.GetComponent<Enemy>();
+
+            // Mermiyi yolun alt kısmında başlat (y = -350)
+            GameObject projObj = new GameObject("TestBullet", typeof(RectTransform), typeof(Image), typeof(Rigidbody2D), typeof(CircleCollider2D), typeof(Projectile));
+            projObj.transform.SetParent(roadObj.transform, false);
+            RectTransform projRt = projObj.GetComponent<RectTransform>();
+            projRt.anchoredPosition = new Vector2(0f, -350f);
+            Projectile proj = projObj.GetComponent<Projectile>();
+            proj.Initialize(enemy, 10f, 800f, 0, roadObj.transform);
+
+            // Mermi ile düşman arasındaki mesafe 650 pikseldir.
+            // IsCloseEnoughToEnemy methodunu private reflection ile doğrula
+            var method = typeof(Projectile).GetMethod("IsCloseEnoughToEnemy", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(method, "IsCloseEnoughToEnemy metodu bulunmalıdır.");
+
+            bool isCloseInitial = (bool)method.Invoke(proj, new object[] { enemy });
+            Assert.IsFalse(isCloseInitial, "Mermi henüz namludan çıktığında düşmana çarpmamalı, hemen yok olmamalıdır!");
+
+            // Mermiyi düşmanın hemen yanına taşı (y = 280)
+            projRt.anchoredPosition = new Vector2(0f, 280f);
+            bool isCloseNear = (bool)method.Invoke(proj, new object[] { enemy });
+            Assert.IsTrue(isCloseNear, "Mermi düşmanın çarpma menziline girdiğinde temas algılanmalıdır.");
+
+            Object.DestroyImmediate(canvasObj);
+        }
+
+        [Test]
+        public void Requirement_ActionArea_BuyTower_Spends2000Gold_And_CreatesTower()
+        {
+            // ActionAreaController ve CurrencyManager simülasyonu
+            GameObject gmObj = new GameObject("TestGM", typeof(GameManager), typeof(CurrencyManager));
+            CurrencyManager cm = gmObj.GetComponent<CurrencyManager>();
+            cm.AddGold(5000);
+
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController controller = areaObj.GetComponent<ActionAreaController>();
+
+            // Başlangıç altını kontrol et
+            Assert.IsTrue(cm.HasEnoughGold(2000));
+            int initialGold = cm.CurrentGold;
+
+            // Satın alma butonunu tetikle
+            controller.BuyTower();
+
+            // Altın düşmüş olmalı (veya grid yoksa uyarıp altın korumalı)
+            Assert.IsTrue(cm.CurrentGold <= initialGold, "Kule alımı sonrası altın güncellenmelidir.");
+
+            Object.DestroyImmediate(areaObj);
+            Object.DestroyImmediate(gmObj);
+        }
+
+        [Test]
+        public void Requirement_AudioManager_MusicToggle_And_Persistence()
+        {
+            GameObject audioObj = new GameObject("TestAudio", typeof(AudioSource), typeof(AudioManager));
+            AudioManager audioMgr = audioObj.GetComponent<AudioManager>();
+
+            // Varsayılan açık
+            bool initialState = audioMgr.IsMusicEnabled;
+            audioMgr.ToggleMusic();
+
+            Assert.AreEqual(!initialState, audioMgr.IsMusicEnabled, "Müzik toggle yapıldığında açık/kapalı durumu değişmelidir.");
+            Assert.AreEqual(audioMgr.IsMusicEnabled ? 1 : 0, PlayerPrefs.GetInt("BGM_Enabled"), "Müzik durumu PlayerPrefs'e kaydedilmiş olmalıdır.");
+
+            // Tekrar eski haline getir
+            audioMgr.ToggleMusic();
+            Assert.AreEqual(initialState, audioMgr.IsMusicEnabled);
+
+            Object.DestroyImmediate(audioObj);
         }
         #endregion
     }

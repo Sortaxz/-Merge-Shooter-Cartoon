@@ -209,6 +209,8 @@ MonoBehaviour:
   towerLayer:
     serializedVersion: 2
     m_Bits: 4294967295
+  rangeScaleMultiplier: 250
+  minAttackRange: 350
 --- !u!114 &7244748319408314366
 MonoBehaviour:
   m_ObjectHideFlags: 0
