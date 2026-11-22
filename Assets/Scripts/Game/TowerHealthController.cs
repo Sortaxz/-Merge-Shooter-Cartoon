@@ -34,6 +34,11 @@ namespace Game
         /// Kulenin canı tükendiğinde tetiklenir.
         /// </summary>
         public event Action OnDeath;
+
+        /// <summary>
+        /// Kulenin kalkan seviyesi yükseltildiğinde tetiklenir: (int newShieldLevel, float healthBonus).
+        /// </summary>
+        public event Action<int, float> OnShieldUpgraded;
         #endregion
 
         #region Properties
@@ -43,7 +48,15 @@ namespace Game
         public float Armor => tower != null && tower.Data != null ? tower.Data.Armor : 0f;
         public bool IsDead => CurrentHealth <= 0f;
         public float HealthNormalized => MaxHealth > 0f ? Mathf.Clamp01(CurrentHealth / MaxHealth) : 0f;
+
+        public int ShieldLevel => tower != null && tower.Data != null ? tower.Data.ShieldLevel : _fallbackShieldLevel;
+        public int MaxShieldLevel => tower != null && tower.Data != null ? tower.Data.MaxShieldLevel : _fallbackMaxShieldLevel;
+        public bool IsMaxShieldLevel => ShieldLevel >= MaxShieldLevel;
+        public bool CanUpgradeShield => !IsDead && !IsMaxShieldLevel;
         #endregion
+
+        private int _fallbackShieldLevel = 0;
+        private int _fallbackMaxShieldLevel = 5;
 
         private void Awake()
         {
@@ -175,6 +188,37 @@ namespace Game
                 return;
 
             data.Armor += bonusArmor;
+        }
+
+        /// <summary>
+        /// Kulenin kalkan seviyesini 1 artırır, maksimum kalkan seviyesini aşamaz.
+        /// Bonus can ve kalkan ekler, canı yeniler.
+        /// </summary>
+        public bool UpgradeShield(float bonusHealth = 40f)
+        {
+            if (IsDead || IsMaxShieldLevel)
+            {
+                Debug.LogWarning($"[{nameof(TowerHealthController)}] Kalkan yükseltilemedi! Ölü: {IsDead}, Maks Seviye: {IsMaxShieldLevel} ({ShieldLevel}/{MaxShieldLevel})");
+                return false;
+            }
+
+            if (tower != null && tower.Data != null)
+            {
+                tower.Data.ShieldLevel++;
+                float bonus = bonusHealth > 0f ? bonusHealth : tower.Data.ShieldHealthBonus;
+                IncreaseMaxHealth(bonus, healDifference: true);
+                Heal(tower.Data.MaxHealth);
+                OnShieldUpgraded?.Invoke(tower.Data.ShieldLevel, bonus);
+                Debug.Log($"[{nameof(TowerHealthController)}] {gameObject.name} kalkan seviyesi yükseltildi -> Lv.{tower.Data.ShieldLevel}/{tower.Data.MaxShieldLevel} (+{bonus} Maks Can/Kalkan).");
+            }
+            else
+            {
+                _fallbackShieldLevel = Mathf.Min(_fallbackShieldLevel + 1, _fallbackMaxShieldLevel);
+                OnShieldUpgraded?.Invoke(_fallbackShieldLevel, bonusHealth);
+            }
+
+            NotifyHealthChanged();
+            return true;
         }
 
         private void Die()

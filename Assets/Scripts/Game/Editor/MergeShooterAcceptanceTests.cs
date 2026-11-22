@@ -146,6 +146,8 @@ namespace Tests
         [SetUp]
         public void SetUp()
         {
+            Tower.DeselectAll();
+
             // Test için mock hiyerarşi oluştur
             _mockCanvasObj = new GameObject("MockCanvas", typeof(RectTransform));
 
@@ -209,7 +211,8 @@ namespace Tests
             _gameManager.GameplayData = _gameplayData;
             _gameManager.ActiveTowersBgTransform = _activeTowersBgObj.transform;
             _gameManager.EnemyRoadsParent = _enemyRoadsObj.transform;
-            _gameManager.InitializeGridSlots();
+            _gameManager.MergeGridTransform = _mergeGridObj.transform;
+            _gameManager.SetGridSlots(_gridSlots.ToArray());
             _gameManager.InitializeEnemyRoadsAndSlots();
             _gameManager.InitializeGameFactory();
         }
@@ -217,6 +220,8 @@ namespace Tests
         [TearDown]
         public void TearDown()
         {
+            Tower.DeselectAll();
+
             if (GameManager.Instance == _gameManager)
             {
                 GameManager.Instance = null;
@@ -828,6 +833,499 @@ namespace Tests
 
             Object.DestroyImmediate(audioObj);
         }
+
+        #region 1. ShoppingWindow – Oyun Akışının Kontrolü Testleri
+        /// <summary>
+        /// 1. İstek Kabul Testi: ShoppingWindow açıldığında oyun akışı (Time.timeScale ve GameManager.IsGamePaused) durdurulur,
+        /// kapatıldığında durdurulduğu noktadan devam eder.
+        /// </summary>
+        [Test]
+        public void Requirement1_ShoppingWindow_PausesAndResumesGameFlow()
+        {
+            Time.timeScale = 1f;
+
+            GameObject shopWindowObj = new GameObject("ShoppingWindow", typeof(RectTransform), typeof(ShoppingWindowController));
+            shopWindowObj.SetActive(false);
+
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
+
+            // ShoppingWindow referansını bağla
+            SerializedObject so = new SerializedObject(areaController);
+            so.FindProperty("shoppingWindow").objectReferenceValue = shopWindowObj;
+            so.ApplyModifiedProperties();
+
+            // Başlangıç durumu
+            Assert.AreEqual(1f, Time.timeScale, "Başlangıçta oyun akışı normal (1.0) olmalıdır.");
+            Assert.IsFalse(_gameManager.IsGamePaused, "Başlangıçta oyun duraklatılmamış olmalıdır.");
+
+            // 1. Mağaza penceresini aç
+            areaController.OpenShop();
+
+            Assert.IsTrue(shopWindowObj.activeSelf, "ShoppingWindow açılmış (active) olmalıdır.");
+            Assert.AreEqual(0f, Time.timeScale, "ShoppingWindow açıldığında Time.timeScale 0 olmalıdır (Game Flow Paused).");
+            Assert.IsTrue(_gameManager.IsGamePaused, "GameManager.IsGamePaused true olmalıdır.");
+
+            // 2. Mağaza penceresini kapat
+            areaController.CloseShop();
+
+            Assert.IsFalse(shopWindowObj.activeSelf, "ShoppingWindow kapatılmış (inactive) olmalıdır.");
+            Assert.AreEqual(1f, Time.timeScale, "ShoppingWindow kapatıldığında Time.timeScale 1 olmalıdır (Game Flow Resumed).");
+            Assert.IsFalse(_gameManager.IsGamePaused, "GameManager.IsGamePaused false olmalıdır.");
+
+            Object.DestroyImmediate(areaObj);
+            Object.DestroyImmediate(shopWindowObj);
+        }
+        #endregion
+
+        #region 2. BuyBtn – Kule Oluşturma İşlevi Testleri
+        /// <summary>
+        /// 2. İstek Kabul Testi: BuyBtn butonuna basıldığında yeni bir kule oluşturulmalı
+        /// ve sahnedeki uygun boş slota otomatik yerleştirilmelidir.
+        /// </summary>
+        [Test]
+        public void Requirement2_BuyBtn_CreatesTower_AndPlacesOnEmptySlot()
+        {
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
+
+            GameObject buyBtnObj = new GameObject("BuyBtn", typeof(RectTransform), typeof(Button));
+            buyBtnObj.transform.SetParent(areaObj.transform, false);
+            Button buyBtn = buyBtnObj.GetComponent<Button>();
+
+            SerializedObject so = new SerializedObject(areaController);
+            so.FindProperty("buyTowerBtn").objectReferenceValue = buyBtn;
+            so.ApplyModifiedProperties();
+
+            // İlk slotun başlangıçta boş olduğunu doğrula
+            Transform targetSlot = _gridSlots[0];
+            Assert.IsTrue(_gameManager.IsSlotEmpty(targetSlot), "Slot 0 başlangıçta boş olmalıdır.");
+
+            bool purchasedEventFired = false;
+            Tower purchasedTower = null;
+            ActionAreaController.OnTowerPurchased += (t) =>
+            {
+                purchasedEventFired = true;
+                purchasedTower = t;
+            };
+
+            // Butona bas
+            areaController.BuyTower();
+
+            Assert.IsTrue(purchasedEventFired, "OnTowerPurchased eventi tetiklenmelidir.");
+            Assert.IsNotNull(purchasedTower, "Yeni kule oluşturulmuş olmalıdır.");
+            Assert.IsFalse(_gameManager.IsSlotEmpty(targetSlot), "Kule boş slota yerleştirilmiş olmalıdır.");
+            Assert.AreEqual(targetSlot, purchasedTower.transform.parent, "Kule ebeveyni hedef boş slot olmalıdır.");
+
+            Object.DestroyImmediate(areaObj);
+        }
+
+        /// <summary>
+        /// 2. İstek Kabul Testi: Sahnede boş slot bulunmuyorsa kule oluşturulmamalı
+        /// ve kullanıcıya "Boş slot olmadığı için kule oluşturamazsınız." uyarı mesajı gösterilmelidir.
+        /// </summary>
+        [Test]
+        public void Requirement2_BuyBtn_WhenNoEmptySlot_ShowsWarningMessage_AndDoesNotCreateTower()
+        {
+            // Tüm grid slotlarını kulelerle doldur
+            var spawnedTowers = new List<Tower>();
+            for (int i = 0; i < _gridSlots.Count; i++)
+            {
+                Tower t = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[i]);
+                spawnedTowers.Add(t);
+            }
+
+            // Izgarada boş slot KALMADIĞINI doğrula
+            Assert.IsNull(_gameManager.GetEmptyGridSlot(), "Izgarada boş slot kalmamış olmalıdır.");
+
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
+
+            GameObject buyBtnObj = new GameObject("BuyBtn", typeof(RectTransform), typeof(Button));
+            buyBtnObj.transform.SetParent(areaObj.transform, false);
+            Button buyBtn = buyBtnObj.GetComponent<Button>();
+
+            SerializedObject so = new SerializedObject(areaController);
+            so.FindProperty("buyTowerBtn").objectReferenceValue = buyBtn;
+            so.ApplyModifiedProperties();
+
+            string receivedWarning = null;
+            ActionAreaController.OnWarningOccurred += (msg) => receivedWarning = msg;
+
+            bool towerPurchasedFired = false;
+            ActionAreaController.OnTowerPurchased += (t) => towerPurchasedFired = true;
+
+            // Boş slot yokken butona bas
+            areaController.BuyTower();
+
+            // Doğrulamalar
+            Assert.IsFalse(towerPurchasedFired, "Boş slot yokken yeni kule üretilmemelidir!");
+            Assert.IsNotNull(receivedWarning, "Uyarı mesajı eventi tetiklenmelidir.");
+            Assert.AreEqual("Boş slot olmadığı için kule oluşturamazsınız.", receivedWarning, "Kullanıcıya gösterilen mesaj birebir 'Boş slot olmadığı için kule oluşturamazsınız.' olmalıdır.");
+
+            Object.DestroyImmediate(areaObj);
+        }
+        #endregion
+
+        #region 3. UpgradeBtn – Kule Yükseltme İşlevi Testleri
+        /// <summary>
+        /// 3. İstek Kabul Testi: Herhangi bir kule seçilmediğinde UpgradeBtn butonunun
+        /// Interactable özelliği false (disable) olmalıdır.
+        /// </summary>
+        [Test]
+        public void Requirement3_UpgradeBtn_IsDisabled_WhenNoTowerSelected()
+        {
+            Tower.DeselectAll();
+            Assert.IsNull(Tower.SelectedTower, "Hiçbir kule seçili olmamalıdır.");
+
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
+
+            GameObject upBtnObj = new GameObject("UpgradeBtn", typeof(RectTransform), typeof(Button));
+            upBtnObj.transform.SetParent(areaObj.transform, false);
+            Button upBtn = upBtnObj.GetComponent<Button>();
+            upBtn.interactable = true; // Başlangıçta test için true yapalım
+
+            SerializedObject so = new SerializedObject(areaController);
+            so.FindProperty("upgradeShieldBtn").objectReferenceValue = upBtn;
+            so.ApplyModifiedProperties();
+
+            // Interactable durumunu kontrol et
+            areaController.UpdateUpgradeButtonInteractable();
+
+            Assert.IsFalse(upBtn.interactable, "Kule seçilmediğinde UpgradeBtn interactable özelliği false olmalıdır.");
+
+            Object.DestroyImmediate(areaObj);
+        }
+
+        /// <summary>
+        /// 3. İstek Kabul Testi: Bir kule seçildiğinde UpgradeBtn butonunun
+        /// Interactable özelliği true (active) olarak ayarlanmalıdır.
+        /// </summary>
+        [Test]
+        public void Requirement3_UpgradeBtn_IsEnabled_WhenTowerSelected()
+        {
+            Tower.DeselectAll();
+
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
+
+            GameObject upBtnObj = new GameObject("UpgradeBtn", typeof(RectTransform), typeof(Button));
+            upBtnObj.transform.SetParent(areaObj.transform, false);
+            Button upBtn = upBtnObj.GetComponent<Button>();
+            upBtn.interactable = false;
+
+            SerializedObject so = new SerializedObject(areaController);
+            so.FindProperty("upgradeShieldBtn").objectReferenceValue = upBtn;
+            so.ApplyModifiedProperties();
+
+            // Kule oluştur
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Assert.IsNotNull(tower);
+
+            // Kuleyi seç
+            tower.Select();
+
+            Assert.AreEqual(tower, Tower.SelectedTower, "Kule seçili kule olmalıdır.");
+            areaController.UpdateUpgradeButtonInteractable();
+
+            Assert.IsTrue(upBtn.interactable, "Kule seçildiğinde UpgradeBtn interactable özelliği true olmalıdır.");
+
+            // Kule seçimi kaldırıldığında tekrar false olmalı
+            tower.Deselect();
+            areaController.UpdateUpgradeButtonInteractable();
+            Assert.IsFalse(upBtn.interactable, "Kule seçimi bırakıldığında UpgradeBtn tekrar false olmalıdır.");
+
+            Object.DestroyImmediate(areaObj);
+        }
+
+        /// <summary>
+        /// 3. İstek Kabul Testi: Butona basıldığında seçili kulenin kalkan seviyesi yükseltilmeli,
+        /// tanımlanmış maksimum kalkan seviyesini aşmamalı ve maksimuma ulaştığında daha fazla yükseltme yapılmamalıdır.
+        /// </summary>
+        [Test]
+        public void Requirement3_UpgradeBtn_UpgradesShield_UpToMaxShieldLevel_ThenStops()
+        {
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
+
+            GameObject upBtnObj = new GameObject("UpgradeBtn", typeof(RectTransform), typeof(Button));
+            upBtnObj.transform.SetParent(areaObj.transform, false);
+            Button upBtn = upBtnObj.GetComponent<Button>();
+
+            SerializedObject so = new SerializedObject(areaController);
+            so.FindProperty("upgradeShieldBtn").objectReferenceValue = upBtn;
+            so.FindProperty("shieldHealthBonus").floatValue = 40f;
+            so.ApplyModifiedProperties();
+
+            // Kule oluştur ve maksimum kalkan seviyesini 3 olarak sınırla
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Assert.IsNotNull(tower);
+            tower.Data.MaxShieldLevel = 3;
+            tower.Data.ShieldLevel = 0;
+            float initialMaxHp = tower.Data.MaxHealth;
+
+            // Kuleyi seç
+            tower.Select();
+            areaController.UpdateUpgradeButtonInteractable();
+            Assert.IsTrue(upBtn.interactable, "Kule seçilince buton aktif olmalıdır.");
+
+            // 1. Yükseltme (Lv 0 -> 1)
+            areaController.UpgradeShieldDefense();
+            Assert.AreEqual(1, tower.ShieldLevel, "Kalkan seviyesi 1 olmalıdır.");
+            Assert.AreEqual(initialMaxHp + 40f, tower.Data.MaxHealth, "Kulenin maksimum canına +40 kalkan eklenmelidir.");
+            Assert.IsTrue(upBtn.interactable, "Lv 1 henüz maksimum olmadığı için buton aktif kalmalıdır.");
+
+            // 2. Yükseltme (Lv 1 -> 2)
+            areaController.UpgradeShieldDefense();
+            Assert.AreEqual(2, tower.ShieldLevel, "Kalkan seviyesi 2 olmalıdır.");
+            Assert.AreEqual(initialMaxHp + 80f, tower.Data.MaxHealth);
+            Assert.IsTrue(upBtn.interactable, "Lv 2 henüz maksimum olmadığı için buton aktif kalmalıdır.");
+
+            // 3. Yükseltme (Lv 2 -> 3 = Maksimum Seviye)
+            areaController.UpgradeShieldDefense();
+            Assert.AreEqual(3, tower.ShieldLevel, "Kalkan seviyesi 3 (Maksimum) olmalıdır.");
+            Assert.IsTrue(tower.IsMaxShieldLevel, "Kule maksimum kalkan seviyesine ulaşmış olmalıdır.");
+            Assert.IsFalse(upBtn.interactable, "Maksimum kalkan seviyesine ulaşıldığında buton Interactable=false olmalıdır.");
+
+            // 4. Fazladan yükseltme denemesi (Maksimumu aşmamalı)
+            areaController.UpgradeShieldDefense();
+            Assert.AreEqual(3, tower.ShieldLevel, "Maksimum seviyeye ulaşıldıktan sonra kalkan seviyesi ASLA aşılmamalıdır.");
+            Assert.AreEqual(initialMaxHp + 120f, tower.Data.MaxHealth, "Maksimum seviyeden sonra ilave can/kalkan eklenmemelidir.");
+            Assert.IsFalse(upBtn.interactable, "Buton pasif kalmaya devam etmelidir.");
+
+            tower.Deselect();
+            Object.DestroyImmediate(areaObj);
+        }
+
+        [Test]
+        public void Requirement_ActionArea_ButtonChildVisuals_DoNotOverflow_ButtonBounds()
+        {
+            // ActionArea hiyerarşisi oluştur
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
+
+            // 4 Buton oluştur
+            GameObject shopObj = new GameObject("ShopBtn", typeof(RectTransform), typeof(Button), typeof(Image));
+            shopObj.transform.SetParent(areaObj.transform, false);
+            GameObject shopIcon = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+            shopIcon.transform.SetParent(shopObj.transform, false);
+
+            GameObject buyObj = new GameObject("BuyBtn", typeof(RectTransform), typeof(Button), typeof(Image));
+            buyObj.transform.SetParent(areaObj.transform, false);
+            GameObject buyIcon = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+            buyIcon.transform.SetParent(buyObj.transform, false);
+            GameObject buyBase = new GameObject("Base", typeof(RectTransform), typeof(Image));
+            buyBase.transform.SetParent(buyIcon.transform, false);
+            GameObject buyBadge = new GameObject("Badge", typeof(RectTransform), typeof(Image));
+            buyBadge.transform.SetParent(buyIcon.transform, false);
+            GameObject buyText = new GameObject("Text (TMP)", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+            buyText.transform.SetParent(buyObj.transform, false);
+
+            GameObject upObj = new GameObject("UpgradeBtn", typeof(RectTransform), typeof(Button), typeof(Image));
+            upObj.transform.SetParent(areaObj.transform, false);
+            GameObject upIcon = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+            upIcon.transform.SetParent(upObj.transform, false);
+            GameObject upText = new GameObject("Text (TMP)", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+            upText.transform.SetParent(upObj.transform, false);
+
+            GameObject trashObj = new GameObject("TrashBtn", typeof(RectTransform), typeof(Button), typeof(Image));
+            trashObj.transform.SetParent(areaObj.transform, false);
+            GameObject trashIcon = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+            trashIcon.transform.SetParent(trashObj.transform, false);
+
+            areaController.EnsureReferences();
+            areaController.AdjustChildAnchorsAndAspect();
+
+            // Alt nesnelerin kullanıcının belirlediği normalize anchor ve sıfır offset formülüne uyduğunu doğrula
+            GameObject[] buttons = new GameObject[] { shopObj, buyObj, upObj, trashObj };
+            foreach (GameObject btn in buttons)
+            {
+                // Her buton RectMask2D içermeli (hiçbir görsel öğenin dışarı taşmasına izin verilmez)
+                Assert.IsNotNull(btn.GetComponent<RectMask2D>(), $"{btn.name} must have RectMask2D attached.");
+            }
+
+            // ShopBtn Icon
+            RectTransform shopIconRt = shopIcon.GetComponent<RectTransform>();
+            Assert.AreEqual(0.25f, shopIconRt.anchorMin.x, 0.01f);
+            Assert.AreEqual(0.33f, shopIconRt.anchorMin.y, 0.01f);
+            Assert.AreEqual(0.75f, shopIconRt.anchorMax.x, 0.01f);
+            Assert.AreEqual(0.77f, shopIconRt.anchorMax.y, 0.01f);
+            Assert.AreEqual(Vector2.zero, shopIconRt.offsetMin);
+            Assert.AreEqual(Vector2.zero, shopIconRt.offsetMax);
+
+            // TrashBtn Icon
+            RectTransform trashIconRt = trashIcon.GetComponent<RectTransform>();
+            Assert.AreEqual(0.25f, trashIconRt.anchorMin.x, 0.01f);
+            Assert.AreEqual(0.33f, trashIconRt.anchorMin.y, 0.01f);
+            Assert.AreEqual(0.75f, trashIconRt.anchorMax.x, 0.01f);
+            Assert.AreEqual(0.80f, trashIconRt.anchorMax.y, 0.01f);
+            Assert.AreEqual(Vector2.zero, trashIconRt.offsetMin);
+            Assert.AreEqual(Vector2.zero, trashIconRt.offsetMax);
+
+            // BuyBtn & UpgradeBtn: Icon (0.13 - 0.40, 0.33 - 0.83) ve Text (0.42 - 0.85, 0.35 - 0.80)
+            RectTransform buyIconRt = buyIcon.GetComponent<RectTransform>();
+            Assert.AreEqual(0.13f, buyIconRt.anchorMin.x, 0.01f);
+            Assert.AreEqual(0.33f, buyIconRt.anchorMin.y, 0.01f);
+            Assert.AreEqual(0.40f, buyIconRt.anchorMax.x, 0.01f);
+            Assert.AreEqual(0.83f, buyIconRt.anchorMax.y, 0.01f);
+            Assert.AreEqual(Vector2.zero, buyIconRt.offsetMin);
+            Assert.AreEqual(Vector2.zero, buyIconRt.offsetMax);
+
+            RectTransform buyTextRt = buyText.GetComponent<RectTransform>();
+            Assert.AreEqual(0.42f, buyTextRt.anchorMin.x, 0.01f);
+            Assert.AreEqual(0.35f, buyTextRt.anchorMin.y, 0.01f);
+            Assert.AreEqual(0.85f, buyTextRt.anchorMax.x, 0.01f);
+            Assert.AreEqual(0.80f, buyTextRt.anchorMax.y, 0.01f);
+            Assert.AreEqual(Vector2.zero, buyTextRt.offsetMin);
+            Assert.AreEqual(Vector2.zero, buyTextRt.offsetMax);
+
+            RectTransform upIconRt = upIcon.GetComponent<RectTransform>();
+            Assert.AreEqual(0.13f, upIconRt.anchorMin.x, 0.01f);
+            Assert.AreEqual(0.33f, upIconRt.anchorMin.y, 0.01f);
+            Assert.AreEqual(0.40f, upIconRt.anchorMax.x, 0.01f);
+            Assert.AreEqual(0.83f, upIconRt.anchorMax.y, 0.01f);
+            Assert.AreEqual(Vector2.zero, upIconRt.offsetMin);
+            Assert.AreEqual(Vector2.zero, upIconRt.offsetMax);
+
+            RectTransform upTextRt = upText.GetComponent<RectTransform>();
+            Assert.AreEqual(0.42f, upTextRt.anchorMin.x, 0.01f);
+            Assert.AreEqual(0.35f, upTextRt.anchorMin.y, 0.01f);
+            Assert.AreEqual(0.85f, upTextRt.anchorMax.x, 0.01f);
+            Assert.AreEqual(0.80f, upTextRt.anchorMax.y, 0.01f);
+            Assert.AreEqual(Vector2.zero, upTextRt.offsetMin);
+            Assert.AreEqual(Vector2.zero, upTextRt.offsetMax);
+
+            // BuyBtn Badge
+            RectTransform buyBadgeRt = buyBadge.GetComponent<RectTransform>();
+            Assert.AreEqual(0.60f, buyBadgeRt.anchorMin.x, 0.01f);
+            Assert.AreEqual(0.20f, buyBadgeRt.anchorMin.y, 0.01f);
+            Assert.AreEqual(0.90f, buyBadgeRt.anchorMax.x, 0.01f);
+            Assert.AreEqual(0.70f, buyBadgeRt.anchorMax.y, 0.01f);
+
+            Object.DestroyImmediate(areaObj);
+        }
+        #endregion
+
+        #region Tower Selection Shader Effect Tests
+        /// <summary>
+        /// Shader Graph Kule Seçim Efekti Kabul Testi:
+        /// TowerSelectionEffect shader graph ve TowerSelectionMaterial materyalinin varlığını,
+        /// shader desteğini ve 9 adet parametresini (_BaseColor, _RimColor, _PulseSpeed vb.) doğrular.
+        /// </summary>
+        [Test]
+        public void TowerSelectionEffect_ShaderGraphAndMaterial_ExistAndAreValid()
+        {
+            Shader shader = Shader.Find("Custom/TowerSelectionEffect");
+            Assert.IsNotNull(shader, "Custom/TowerSelectionEffect shader bulunmalıdır.");
+            Assert.IsTrue(shader.isSupported, "Custom/TowerSelectionEffect shader bu platformda desteklenmelidir.");
+
+            Material mat = Resources.Load<Material>("Materials/TowerSelectionMaterial");
+            if (mat == null)
+            {
+                mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/TowerSelectionMaterial.mat");
+            }
+            Assert.IsNotNull(mat, "TowerSelectionMaterial materyali mevcut olmalıdır.");
+            Assert.AreEqual("Custom/TowerSelectionEffect", mat.shader.name, "Materyal doğru Shader Graph shader'ını kullanmalıdır.");
+
+            // Shader özelliklerinin varlığını kontrol et
+            Assert.IsTrue(mat.HasProperty("_BaseColor"), "_BaseColor özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_RimColor"), "_RimColor özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_CoreColor"), "_CoreColor özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_PulseSpeed"), "_PulseSpeed özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_PulseIntensity"), "_PulseIntensity özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_RotationSpeed"), "_RotationSpeed özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_RingRadius"), "_RingRadius özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_RingThickness"), "_RingThickness özelliği bulunmalıdır.");
+            Assert.IsTrue(mat.HasProperty("_Softness"), "_Softness özelliği bulunmalıdır.");
+        }
+
+        /// <summary>
+        /// Shader Graph Kule Seçim Efekti Kabul Testi:
+        /// Kule seçildiğinde SelectionOutline nesnesinin prosedürel shader materyali ile oluşturulduğunu,
+        /// aktif hale geldiğini ve raycastTarget=false olduğunu doğrular.
+        /// </summary>
+        [Test]
+        public void TowerSelectionEffect_SetSelected_SpawnsSelectionOutlineWithShaderMaterial()
+        {
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Assert.IsNotNull(tower);
+
+            // Seçim yapılmadan önce seçim halesi oluşturulmamış veya inaktif olmalı
+            Assert.IsTrue(tower.VisualController.SelectionOutline == null || !tower.VisualController.SelectionOutline.activeSelf);
+
+            // Kuleyi seç
+            tower.Select();
+
+            Assert.IsNotNull(tower.VisualController.SelectionOutline, "Seçim yapıldığında SelectionOutline nesnesi oluşturulmalıdır.");
+            Assert.IsTrue(tower.VisualController.SelectionOutline.activeSelf, "Seçim yapıldığında SelectionOutline aktif olmalıdır.");
+
+            Image img = tower.VisualController.SelectionOutline.GetComponent<Image>();
+            Assert.IsNotNull(img, "SelectionOutline üzerinde Image bileşeni bulunmalıdır.");
+            Assert.IsNotNull(img.material, "SelectionOutline Image bileşeni bir materyale sahip olmalıdır.");
+            Assert.AreEqual("Custom/TowerSelectionEffect", img.material.shader.name, "SelectionOutline materyali Shader Graph shader'ını kullanmalıdır.");
+            Assert.IsFalse(img.raycastTarget, "SelectionOutline tıklamaları engellememek için raycastTarget false olmalıdır.");
+
+            // Seçimi kaldır
+            tower.Deselect();
+        }
+
+        /// <summary>
+        /// Shader Graph Kule Seçim Silüet Outline & ScriptableObject Rengi Kabul Testi:
+        /// Efektin kule nesnesinin şeklini aldığını (sprite eşleşmesi),
+        /// rengini TowerData ScriptableObject'inden okuyup materyale aktardığını ve
+        /// ScriptableObject rengi değiştiğinde efektin renginin anında güncellendiğini doğrular.
+        /// </summary>
+        [Test]
+        public void TowerSelectionEffect_SetSelected_TakesTowerSpriteShapeAndAppliesScriptableColor()
+        {
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Assert.IsNotNull(tower);
+
+            Image towerImage = tower.GetComponent<Image>();
+            Assert.IsNotNull(towerImage, "Kule üzerinde Image bileşeni bulunmalıdır.");
+
+            // Kuleyi seç
+            tower.Select();
+
+            GameObject outlineObj = tower.VisualController.SelectionOutline;
+            Assert.IsNotNull(outlineObj, "SelectionOutline oluşturulmuş olmalıdır.");
+            Image outlineImg = outlineObj.GetComponent<Image>();
+            Assert.IsNotNull(outlineImg, "SelectionOutline Image bulunmalıdır.");
+
+            // 1. Şekil kontrolü: Efekt kule nesnesinin görsel silüetini almalıdır
+            if (towerImage.sprite != null)
+            {
+                Assert.AreEqual(towerImage.sprite, outlineImg.sprite, "Seçim efekti kulenin sprite şeklini almalıdır.");
+            }
+
+            // 2. Renk kontrolü: ScriptableObject'teki outline rengi materyale ve görsele aktarılmalıdır
+            Color expectedColor = tower.Data.SelectionOutlineColor;
+            Assert.AreEqual(expectedColor.r, outlineImg.color.r, 0.01f, "Kırmızı renk kanalı ScriptableObject verisiyle eşleşmelidir.");
+            Assert.AreEqual(expectedColor.g, outlineImg.color.g, 0.01f, "Yeşil renk kanalı ScriptableObject verisiyle eşleşmelidir.");
+            Assert.AreEqual(expectedColor.b, outlineImg.color.b, 0.01f, "Mavi renk kanalı ScriptableObject verisiyle eşleşmelidir.");
+
+            Color matColor = outlineImg.material.GetColor("_BaseColor");
+            Assert.AreEqual(expectedColor.r, matColor.r, 0.01f, "Materyal _BaseColor ScriptableObject verisiyle eşleşmelidir.");
+            Assert.AreEqual(expectedColor.g, matColor.g, 0.01f, "Materyal _BaseColor ScriptableObject verisiyle eşleşmelidir.");
+            Assert.AreEqual(expectedColor.b, matColor.b, 0.01f, "Materyal _BaseColor ScriptableObject verisiyle eşleşmelidir.");
+
+            // Opaklık (opacity) kontrolü: ScriptableObject'teki OutlineOpacity materyale ve görsele aktarılmalıdır
+            Assert.AreEqual(tower.Data.OutlineOpacity, outlineImg.color.a, 0.01f, "Opaklık (opacity) değeri görsele yansımalıdır.");
+            Assert.AreEqual(tower.Data.OutlineOpacity, matColor.a, 0.01f, "Opaklık (opacity) değeri materyal _BaseColor.a'ya yansımalıdır.");
+
+            // 3. Dinamik güncelleme kontrolü: ScriptableObject rengi değiştirilip yenilendiğinde efekt güncellenmelidir
+            Color newTestColor = new Color(0.9f, 0.2f, 0.8f, 1f);
+            tower.Data.SelectionOutlineColor = newTestColor;
+            tower.VisualController.UpdateSelectionAppearance();
+
+            Assert.AreEqual(newTestColor.r, outlineImg.color.r, 0.01f, "Dinamik renk güncellemesi görsele yansımalıdır.");
+            Color updatedMatColor = outlineImg.material.GetColor("_BaseColor");
+            Assert.AreEqual(newTestColor.r, updatedMatColor.r, 0.01f, "Dinamik renk güncellemesi materyale yansımalıdır.");
+
+            tower.Deselect();
+        }
+        #endregion
         #endregion
     }
 }

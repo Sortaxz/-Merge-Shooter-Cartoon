@@ -21,6 +21,16 @@ namespace Game.Data
         [Tooltip("Kulenin aldığı darbelerden düşülecek hasar azaltma veya dayanıklılık değeri.")]
         [SerializeField] private float armor;
 
+        [Header("Kalkan Sistemi (Shield System)")]
+        [Tooltip("Kulenin mevcut kalkan seviyesi.")]
+        [SerializeField] private int shieldLevel = 0;
+
+        [Tooltip("Kulenin tanımlanmış maksimum kalkan seviyesi.")]
+        [SerializeField] private int maxShieldLevel = 5;
+
+        [Tooltip("Kalkan seviyesi başına verilen maksimum can / kalkan bonusu.")]
+        [SerializeField] private float shieldHealthBonus = 40f;
+
         [Header("Saldırı Parametreleri (Combat Parameters)")]
         [Tooltip("Kulenin her bir başarılı atışta hedefe vereceği temel saldırı gücü.")]
         [SerializeField] private float damage;
@@ -74,6 +84,18 @@ namespace Game.Data
         [Tooltip("Merminin renklendirmesi.")]
         [SerializeField] private Color bulletColor = Color.white;
 
+        [Header("Görsel & Seçim Efekti (Visuals & Selection Outline)")]
+        [Tooltip("Kule seçildiğinde veya sürüklendiğinde kule silüetini saran dış çizgi (outline) rengi. Her kule ScriptableObject'inde bağımsız ayarlanır.")]
+        [SerializeField] private Color selectionOutlineColor = new Color(0.22f, 0.95f, 0.75f, 1f);
+
+        [Tooltip("Kule silüet çizgisinin opaklık (opacity) değeri (0 = görünmez, 1 = tam opak).")]
+        [Range(0f, 1f)]
+        [SerializeField] private float outlineOpacity = 0.9f;
+
+        [Tooltip("Outline çizgi kalınlığı (0.01 - 0.08 arası).")]
+        [Range(0.01f, 0.08f)]
+        [SerializeField] private float outlineWidth = 0.035f;
+
         [Header("Geliştirme & Seviye Atlama (Upgrade Configuration)")]
         [Tooltip("Kulenin seviye atlama sınırlarını, hangi seviyelerin upgrade alacağını ve seviye başı bonus statları tutan veri şablonu.")]
         [SerializeField] private TowerUpgradeData upgradeData;
@@ -105,6 +127,26 @@ namespace Game.Data
             get => armor;
             set => armor = value;
         }
+
+        public int ShieldLevel
+        {
+            get => shieldLevel;
+            set => shieldLevel = Mathf.Clamp(value, 0, maxShieldLevel);
+        }
+
+        public int MaxShieldLevel
+        {
+            get => maxShieldLevel;
+            set => maxShieldLevel = Mathf.Max(1, value);
+        }
+
+        public float ShieldHealthBonus
+        {
+            get => shieldHealthBonus;
+            set => shieldHealthBonus = value;
+        }
+
+        public bool IsMaxShieldLevel => shieldLevel >= maxShieldLevel;
 
         public float Damage
         {
@@ -209,6 +251,24 @@ namespace Game.Data
         {
             get => bulletColor;
             set => bulletColor = value;
+        }
+
+        public Color SelectionOutlineColor
+        {
+            get => selectionOutlineColor;
+            set => selectionOutlineColor = value;
+        }
+
+        public float OutlineOpacity
+        {
+            get => outlineOpacity;
+            set => outlineOpacity = Mathf.Clamp01(value);
+        }
+
+        public float OutlineWidth
+        {
+            get => outlineWidth;
+            set => outlineWidth = value;
         }
 
         public TowerUpgradeData UpgradeData

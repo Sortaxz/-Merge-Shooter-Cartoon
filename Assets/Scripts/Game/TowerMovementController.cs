@@ -21,7 +21,7 @@ namespace Game
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(CanvasGroup))]
-    public class TowerMovementController : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler
+    public class TowerMovementController : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IPointerDownHandler, IPointerClickHandler
     {
         [Header("Referanslar")]
         [SerializeField] private Tower tower;
@@ -162,6 +162,20 @@ namespace Game
         {
             // EventSystems raycast yakalamasını garantiye almak için
             StopSnapAnimation();
+
+            // Kuleyi seç
+            if (tower != null)
+            {
+                tower.Select();
+            }
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            if (!_isDragging && tower != null)
+            {
+                tower.Select();
+            }
         }
 
         public void OnBeginDrag(PointerEventData eventData)
@@ -199,6 +213,12 @@ namespace Game
 
             _isDragging = true;
             _originalSlot = currentSlot;
+
+            // Kule sürüklendiğinde seçim ve silüet outline efektini aktif et
+            if (tower != null)
+            {
+                tower.Select();
+            }
 
             // 1. Raycast'lerin sürüklenen kulenin arkasındaki slotlara ve kulelere ulaşabilmesi için
             SetRaycastsBlocked(false);

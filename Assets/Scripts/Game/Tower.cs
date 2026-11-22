@@ -34,7 +34,90 @@ namespace Game
         public TowerMovementController MovementController => movementController;
         public TowerUpgradeController UpgradeController => upgradeController;
         public TowerVisualController VisualController => visualController;
+
+        // Kalkan Seviyesi Özellikleri
+        public int ShieldLevel => healthController != null ? healthController.ShieldLevel : (data != null ? data.ShieldLevel : 0);
+        public int MaxShieldLevel => healthController != null ? healthController.MaxShieldLevel : (data != null ? data.MaxShieldLevel : 5);
+        public bool IsMaxShieldLevel => ShieldLevel >= MaxShieldLevel;
+        public bool CanUpgradeShield => healthController != null && healthController.CanUpgradeShield;
+
+        // Seçim (Selection) Durumu
+        public static Tower SelectedTower { get; private set; }
+        public static event System.Action<Tower> OnTowerSelected;
+        public static event System.Action<Tower> OnTowerDeselected;
+        public bool IsSelected => SelectedTower == this;
         #endregion
+
+        /// <summary>
+        /// Kuleyi seçili kule olarak ayarlar ve görsel seçim çerçevesini etkinleştirir.
+        /// </summary>
+        public void Select()
+        {
+            if (healthController != null && healthController.IsDead) return;
+            if (SelectedTower == this) return;
+
+            Tower prev = SelectedTower;
+            SelectedTower = this;
+
+            if (prev != null && prev != this && prev.VisualController != null)
+            {
+                prev.VisualController.SetSelected(false);
+            }
+
+            if (visualController != null)
+            {
+                visualController.SetSelected(true);
+            }
+
+            OnTowerSelected?.Invoke(this);
+            Debug.Log($"[{nameof(Tower)}] Kule seçildi: {name} (Tier {Data?.Tier}, Kalkan: {ShieldLevel}/{MaxShieldLevel})");
+        }
+
+        /// <summary>
+        /// Bu kulenin seçimini kaldırır.
+        /// </summary>
+        public void Deselect()
+        {
+            if (SelectedTower != this) return;
+
+            SelectedTower = null;
+            if (visualController != null)
+            {
+                visualController.SetSelected(false);
+            }
+
+            OnTowerDeselected?.Invoke(this);
+            Debug.Log($"[{nameof(Tower)}] Kule seçimi kaldırıldı: {name}");
+        }
+
+        /// <summary>
+        /// Mevcut seçili kulenin seçimini temizler.
+        /// </summary>
+        public static void DeselectAll()
+        {
+            Tower prev = SelectedTower;
+            SelectedTower = null;
+            if (prev != null)
+            {
+                if (prev.VisualController != null)
+                {
+                    prev.VisualController.SetSelected(false);
+                }
+                OnTowerDeselected?.Invoke(prev);
+            }
+        }
+
+        /// <summary>
+        /// Kulenin kalkan seviyesini tanımlanmış maksimum sınırı aşmayacak şekilde yükseltir.
+        /// </summary>
+        public bool UpgradeShield(float bonus = 40f)
+        {
+            if (healthController != null)
+            {
+                return healthController.UpgradeShield(bonus);
+            }
+            return false;
+        }
 
         private void Awake()
         {
@@ -169,6 +252,11 @@ namespace Game
         private void HandleDeath()
         {
             Debug.Log($"[{nameof(Tower)}] {data?.EntityName} canı tükendi ve imha ediliyor.");
+
+            if (SelectedTower == this)
+            {
+                Deselect();
+            }
 
             // Eğer kule aktif savaş slotundaysa (ActiveSlot), o slotu da kapat
             Transform slot = movementController != null && movementController.CurrentSlot != null 

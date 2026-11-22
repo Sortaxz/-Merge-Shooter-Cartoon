@@ -20,19 +20,26 @@ MonoBehaviour:
     tier: 1
     icon: {fileID: 0}
     armor: 0
+    shieldLevel: 0
+    maxShieldLevel: 5
+    shieldHealthBonus: 40
     damage: 12
-    attackRange: 3.0
-    fireRate: 1.0
-    missChance: 15.0
+    attackRange: 3
+    fireRate: 1
+    missChance: 15
     magazineCapacity: 8
     reloadDuration: 2.2
     projectilePrefab: {fileID: 1000000000000000, guid: 8f029314eb2546208a38b1d989cb2184, type: 3}
     projectileSpeed: 1400
     knockbackDistance: 45
     stunDuration: 0
-    slowFactor: 1.0
+    slowFactor: 1
     slowDuration: 0
     areaRadius: 0
     pierceCount: 0
     bulletSprite: {fileID: 0}
     bulletColor: {r: 1, g: 1, b: 1, a: 1}
+    selectionOutlineColor: {r: 0.22, g: 0.95, b: 0.75, a: 1}
+    outlineOpacity: 0.9
+    outlineWidth: 0.04
+    upgradeData: {fileID: 0}

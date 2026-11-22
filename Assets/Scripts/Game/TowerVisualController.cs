@@ -29,7 +29,18 @@ namespace Game
         [SerializeField] private Color damageFlashColor = new Color(1f, 0.35f, 0.35f, 1f);
         [SerializeField] private float flashDuration = 0.08f;
 
+        [Header("Seçim Göstergesi (Selection Indicator)")]
+        [SerializeField] private GameObject selectionOutline;
+        [SerializeField] private Material selectionShaderMaterial;
+        [SerializeField] private Vector2 selectionOffsetMin = new Vector2(-6f, -6f);
+        [SerializeField] private Vector2 selectionOffsetMax = new Vector2(6f, 6f);
+        [SerializeField] private Color selectionColor = new Color(0.22f, 0.95f, 0.75f, 1f);
+
         private Coroutine _flashCoroutine;
+        private Coroutine _selectionFadeCoroutine;
+        private CanvasGroup _selectionCanvasGroup;
+        private Image _selectionImage;
+        private Material _selectionMaterialInstance;
         private Color _originalColor = Color.white;
         private GameObject _healthBarRoot;
 
@@ -38,6 +49,7 @@ namespace Game
         public GameObject HealthBarRoot => _healthBarRoot;
         public Image HpBarForeground => hpBarForeground;
         public TMPro.TextMeshProUGUI HpText => hpText;
+        public GameObject SelectionOutline => selectionOutline;
         #endregion
 
         private void Awake()
@@ -75,6 +87,11 @@ namespace Game
             {
                 StopCoroutine(_flashCoroutine);
                 _flashCoroutine = null;
+            }
+            if (_selectionFadeCoroutine != null)
+            {
+                StopCoroutine(_selectionFadeCoroutine);
+                _selectionFadeCoroutine = null;
             }
             if (towerImage != null)
             {
@@ -263,6 +280,248 @@ namespace Game
             yield return new WaitForSeconds(flashDuration);
             towerImage.color = _originalColor;
             _flashCoroutine = null;
+        }
+
+        private void OnDestroy()
+        {
+            if (_selectionMaterialInstance != null)
+            {
+                Destroy(_selectionMaterialInstance);
+                _selectionMaterialInstance = null;
+            }
+        }
+
+        /// <summary>
+        /// Kulenin seçili olup olmadığını ayarlar ve Shader Graph seçim efektini açıp kapatır.
+        /// Efekt, kulenin 2D sprite silüetini alır ve kule ScriptableObject'indeki renkle outline border oluşturur.
+        /// </summary>
+        public void SetSelected(bool selected)
+        {
+            if (selectionOutline == null)
+            {
+                SetupSelectionOutline();
+            }
+
+            if (selectionOutline == null) return;
+
+            if (_selectionFadeCoroutine != null)
+            {
+                StopCoroutine(_selectionFadeCoroutine);
+                _selectionFadeCoroutine = null;
+            }
+
+            if (selected)
+            {
+                UpdateSelectionAppearance();
+                selectionOutline.SetActive(true);
+                if (gameObject.activeInHierarchy)
+                {
+                    _selectionFadeCoroutine = StartCoroutine(AnimateSelectionAppearance(true));
+                }
+                else
+                {
+                    if (_selectionCanvasGroup != null) _selectionCanvasGroup.alpha = 1f;
+                    selectionOutline.transform.localScale = Vector3.one;
+                }
+            }
+            else
+            {
+                if (gameObject.activeInHierarchy && selectionOutline.activeSelf)
+                {
+                    _selectionFadeCoroutine = StartCoroutine(AnimateSelectionAppearance(false));
+                }
+                else
+                {
+                    if (_selectionCanvasGroup != null) _selectionCanvasGroup.alpha = 0f;
+                    selectionOutline.SetActive(false);
+                    selectionOutline.transform.localScale = Vector3.one;
+                }
+            }
+        }
+
+        private void SetupSelectionOutline()
+        {
+            Transform existing = transform.Find("SelectionOutline");
+            if (existing != null)
+            {
+                selectionOutline = existing.gameObject;
+                _selectionCanvasGroup = selectionOutline.GetComponent<CanvasGroup>();
+                _selectionImage = selectionOutline.GetComponent<Image>();
+                ApplySelectionMaterial();
+                UpdateSelectionAppearance();
+                return;
+            }
+
+            GameObject outlineObj = new GameObject("SelectionOutline", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+            outlineObj.transform.SetParent(transform, false);
+            outlineObj.transform.SetAsFirstSibling(); // Kulenin arkasında silüet dış hat (outline border) olarak dursun
+
+            RectTransform rt = outlineObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            rt.localScale = Vector3.one;
+
+            _selectionImage = outlineObj.GetComponent<Image>();
+            _selectionImage.raycastTarget = false;
+
+            // Kule görselinin şeklini (sprite, fill, aspect) birebir devralır
+            if (towerImage != null)
+            {
+                _selectionImage.sprite = towerImage.sprite;
+                _selectionImage.type = towerImage.type;
+                _selectionImage.preserveAspect = towerImage.preserveAspect;
+            }
+
+            _selectionCanvasGroup = outlineObj.GetComponent<CanvasGroup>();
+            _selectionCanvasGroup.alpha = 0f;
+            _selectionCanvasGroup.blocksRaycasts = false;
+            _selectionCanvasGroup.interactable = false;
+
+            selectionOutline = outlineObj;
+            ApplySelectionMaterial();
+            UpdateSelectionAppearance();
+            selectionOutline.SetActive(false);
+        }
+
+        private void ApplySelectionMaterial()
+        {
+            if (_selectionImage == null) return;
+
+            if (selectionShaderMaterial == null)
+            {
+                selectionShaderMaterial = Resources.Load<Material>("Materials/TowerSelectionMaterial");
+#if UNITY_EDITOR
+                if (selectionShaderMaterial == null)
+                {
+                    selectionShaderMaterial = UnityEditor.AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/TowerSelectionMaterial.mat");
+                }
+#endif
+            }
+
+            if (selectionShaderMaterial != null)
+            {
+                // Her kulenin ScriptableObject rengini diğer kuleleri etkilemeden yansıtabilmesi için bağımsız instance materyal
+                if (_selectionMaterialInstance == null)
+                {
+                    _selectionMaterialInstance = Instantiate(selectionShaderMaterial);
+                    _selectionMaterialInstance.name = $"{selectionShaderMaterial.name}_Instance_{gameObject.name}";
+                }
+                _selectionImage.material = _selectionMaterialInstance;
+            }
+            else
+            {
+                Sprite frameSprite = Resources.Load<Sprite>("Picture/User interfaces/game play area Ui/btn02");
+                if (frameSprite != null)
+                {
+                    _selectionImage.sprite = frameSprite;
+                    _selectionImage.type = Image.Type.Sliced;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Kulenin mevcut sprite'ını ve TowerData ScriptableObject'indeki seçim outline rengi, opaklığı ve kalınlığını günceller.
+        /// </summary>
+        public void UpdateSelectionAppearance()
+        {
+            if (_selectionImage == null) return;
+
+            // 1. Kule sprite'ını senkronize et (Kulenin güncel silüet şeklini alsın)
+            if (towerImage != null && towerImage.sprite != null)
+            {
+                _selectionImage.sprite = towerImage.sprite;
+                _selectionImage.type = towerImage.type;
+                _selectionImage.preserveAspect = towerImage.preserveAspect;
+            }
+
+            // 2. Renk, opaklık (opacity) ve kalınlık kule verisinden (TowerDataSO / TowerData) okunur
+            Color outlineColor = selectionColor;
+            float outlineOpacity = 0.9f;
+            float outlineWidth = 0.035f;
+
+            if (tower != null && tower.Data != null)
+            {
+                outlineColor = tower.Data.SelectionOutlineColor;
+                outlineOpacity = tower.Data.OutlineOpacity;
+                outlineWidth = tower.Data.OutlineWidth;
+            }
+
+            // Opaklık (opacity) ScriptableObject'teki değer ile birleştirilir
+            Color finalBaseColor = new Color(outlineColor.r, outlineColor.g, outlineColor.b, outlineOpacity);
+
+            // Canvas Image rengi (unpacked.color)
+            _selectionImage.color = finalBaseColor;
+
+            // RectTransform hizalamasını birebir kuleye sabitle
+            RectTransform rt = _selectionImage.rectTransform;
+            if (rt != null)
+            {
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = Vector2.one;
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+            }
+
+            // Shader instance materyal parametrelerini ayarla
+            if (_selectionMaterialInstance != null)
+            {
+                _selectionMaterialInstance.SetColor("_BaseColor", finalBaseColor);
+                _selectionMaterialInstance.SetColor("_RimColor", Color.Lerp(finalBaseColor, Color.white, 0.45f));
+                _selectionMaterialInstance.SetColor("_CoreColor", new Color(outlineColor.r, outlineColor.g, outlineColor.b, outlineOpacity * 0.4f));
+                _selectionMaterialInstance.SetFloat("_RingThickness", outlineWidth);
+                if (towerImage != null && towerImage.sprite != null && towerImage.sprite.texture != null)
+                {
+                    _selectionMaterialInstance.SetTexture("_MainTex", towerImage.sprite.texture);
+                }
+            }
+        }
+
+        private IEnumerator AnimateSelectionAppearance(bool show)
+        {
+            if (selectionOutline == null) yield break;
+
+            if (_selectionCanvasGroup == null)
+            {
+                _selectionCanvasGroup = selectionOutline.GetComponent<CanvasGroup>();
+                if (_selectionCanvasGroup == null)
+                {
+                    _selectionCanvasGroup = selectionOutline.AddComponent<CanvasGroup>();
+                }
+            }
+
+            float duration = show ? 0.16f : 0.12f;
+            float startAlpha = _selectionCanvasGroup.alpha;
+            float targetAlpha = show ? 1f : 0f;
+
+            // Kule arkasından dışarıya doğru hafif ve gözü yormayan genişleme animasyonu
+            Vector3 startScale = show ? Vector3.one * 0.94f : selectionOutline.transform.localScale;
+            Vector3 targetScale = Vector3.one;
+
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float ease = show ? 1f - Mathf.Pow(1f - t, 3) : t * t; // EaseOutCubic / EaseInQuad
+
+                _selectionCanvasGroup.alpha = Mathf.Lerp(startAlpha, targetAlpha, t);
+                if (show)
+                {
+                    selectionOutline.transform.localScale = Vector3.Lerp(startScale, targetScale, ease);
+                }
+                yield return null;
+            }
+
+            _selectionCanvasGroup.alpha = targetAlpha;
+            selectionOutline.transform.localScale = targetScale;
+
+            if (!show)
+            {
+                selectionOutline.SetActive(false);
+            }
+            _selectionFadeCoroutine = null;
         }
     }
 }

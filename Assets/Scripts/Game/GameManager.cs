@@ -79,6 +79,21 @@ namespace Game
         [Tooltip("Opsiyonel MergeGrid kök objesi referansı.")]
         [SerializeField] private Transform mergeGridTransform;
 
+        public Transform MergeGridTransform
+        {
+            get => mergeGridTransform;
+            set => mergeGridTransform = value;
+        }
+
+        public void SetGridSlots(Transform[] slots)
+        {
+            gridSlots = slots;
+            if (GameFactory != null)
+            {
+                GameFactory.GridSlots = slots;
+            }
+        }
+
         [Header("Düşman Yolları & Aktif Savaş Alanı")]
         [Tooltip("EnemyRoads objesi referansı. Boşsa sahnede otomatik aranır.")]
         [SerializeField] private Transform enemyRoadsParent;
@@ -182,6 +197,44 @@ namespace Game
         public static event Action<int> OnVictory; // (clearedLevelNumber)
         public static event Action<LevelPerformanceResult> OnLevelPerformanceCalculated;
         public static event Action<GamePhase> OnPhaseChanged;
+        public static event Action<bool> OnGamePauseToggled; // (isPaused)
+        #endregion
+
+        #region Game Flow Pause / Resume State
+        public bool IsGamePaused { get; private set; } = false;
+
+        /// <summary>
+        /// Oyun akışını (Game Flow) durdurur. Zaman ölçeğini sıfırlar ve duraklatma eventini tetikler.
+        /// </summary>
+        public void PauseGame()
+        {
+            if (IsGamePaused) return;
+            IsGamePaused = true;
+            Time.timeScale = 0f;
+            OnGamePauseToggled?.Invoke(true);
+            Debug.Log($"[{nameof(GameManager)}] Oyun akışı durduruldu (Game Flow Paused).");
+        }
+
+        /// <summary>
+        /// Durdurulmuş oyun akışını (Game Flow) kaldığı noktadan devam ettirir.
+        /// </summary>
+        public void ResumeGame()
+        {
+            if (!IsGamePaused) return;
+            IsGamePaused = false;
+            Time.timeScale = 1f;
+            OnGamePauseToggled?.Invoke(false);
+            Debug.Log($"[{nameof(GameManager)}] Oyun akışı kaldığı yerden devam ediyor (Game Flow Resumed).");
+        }
+
+        /// <summary>
+        /// Oyun akışının duraklama durumunu tersine çevirir.
+        /// </summary>
+        public void TogglePause()
+        {
+            if (IsGamePaused) ResumeGame();
+            else PauseGame();
+        }
         #endregion
 
         #region Spawning & Combat State
@@ -1245,10 +1298,11 @@ namespace Game
         {
             if (slot == null) return false;
 
-            if (slot.GetComponentInChildren<Tower>() != null)
+            Tower tower = slot.GetComponentInChildren<Tower>();
+            if (tower != null && tower.gameObject.activeSelf)
                 return false;
 
-            return slot.childCount == 0;
+            return true;
         }
 
         /// <summary>
@@ -1268,8 +1322,17 @@ namespace Game
             {
                 dataSO = gameplayData.DefaultTowerDataSO;
             }
+            if (dataSO == null)
+            {
+                dataSO = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_01");
+            }
 
             GameObject prefab = GetTowerPrefab();
+            if (prefab == null)
+            {
+                prefab = towerPrefab != null ? towerPrefab : Resources.Load<GameObject>("Prefabs/Towers/Tower1_Prefab");
+            }
+
             if (prefab == null)
             {
                 Debug.LogWarning($"[{nameof(GameManager)}] Kule prefabı bulunamadı!");

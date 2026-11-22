@@ -1,4 +1,4 @@
-✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (19/19)
+✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (29/29)
 
 Geçen Testler:
 ✔ I01_AcceptanceTest_PreparationPhase_SpawnsOnlyTowers_NoEnemies
@@ -20,3 +20,13 @@ Geçen Testler:
 ✔ Requirement_ProjectileMovement_DoesNotInstantlyHit_And_ReachesEnemyRealistically
 ✔ Requirement_ActionArea_BuyTower_Spends2000Gold_And_CreatesTower
 ✔ Requirement_AudioManager_MusicToggle_And_Persistence
+✔ Requirement1_ShoppingWindow_PausesAndResumesGameFlow
+✔ Requirement2_BuyBtn_CreatesTower_AndPlacesOnEmptySlot
+✔ Requirement2_BuyBtn_WhenNoEmptySlot_ShowsWarningMessage_AndDoesNotCreateTower
+✔ Requirement3_UpgradeBtn_IsDisabled_WhenNoTowerSelected
+✔ Requirement3_UpgradeBtn_IsEnabled_WhenTowerSelected
+✔ Requirement3_UpgradeBtn_UpgradesShield_UpToMaxShieldLevel_ThenStops
+✔ Requirement_ActionArea_ButtonChildVisuals_DoNotOverflow_ButtonBounds
+✔ TowerSelectionEffect_ShaderGraphAndMaterial_ExistAndAreValid
+✔ TowerSelectionEffect_SetSelected_SpawnsSelectionOutlineWithShaderMaterial
+✔ TowerSelectionEffect_SetSelected_TakesTowerSpriteShapeAndAppliesScriptableColor

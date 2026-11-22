@@ -45,39 +45,97 @@ namespace UI
         [Tooltip("Silinen kule başına iade edilecek altın miktarı.")]
         [SerializeField] private int recycleRefundAmount = 1000;
 
+        [Header("5. Uyarı & Bildirim (Toast Banner UI)")]
+        [SerializeField] private GameObject warningToastPanel;
+        [SerializeField] private TextMeshProUGUI warningToastText;
+
         #region Events
         public static event Action OnShopOpened;
+        public static event Action OnShopClosed;
         public static event Action<Tower> OnTowerPurchased;
         public static event Action<float> OnShieldUpgraded;
+        public static event Action<Tower, int> OnTowerShieldUpgraded;
         public static event Action<Tower, int> OnTowerRecycled;
+        public static event Action<string> OnWarningOccurred;
         #endregion
 
+        #region Properties
         public int TowerPrice => towerPrice;
         public int ShieldPrice => shieldPrice;
         public int RecycleRefundAmount => recycleRefundAmount;
         public RectTransform TrashRectTransform => trashBtn != null ? trashBtn.GetComponent<RectTransform>() : null;
+        public Tower SelectedTower => Tower.SelectedTower;
+        public Button UpgradeShieldBtn => upgradeShieldBtn;
+        public Button BuyTowerBtn => buyTowerBtn;
+        public Button ShopBtn => shopBtn;
+        public GameObject ShoppingWindow => shoppingWindow;
+        #endregion
+
+        private Coroutine _toastCoroutine;
 
         private void Awake()
         {
             if (Instance != null && Instance != this)
             {
-                Destroy(gameObject);
-                return;
+                // Eğer mevcut Instance Canvas dışındaysa (root nesne) ve bu nesne Canvas içindeyse (ör. BottomArea altında),
+                // root nesneyi temizle ve bu nesneyi geçerli Instance yap.
+                if (transform.parent != null && Instance.transform.parent == null)
+                {
+                    Destroy(Instance.gameObject);
+                    Instance = this;
+                }
+                else
+                {
+                    Destroy(gameObject);
+                    return;
+                }
             }
-            Instance = this;
+            else
+            {
+                Instance = this;
+            }
 
             EnsureReferences();
+            AdjustChildAnchorsAndAspect();
+        }
+
+        private void OnEnable()
+        {
+            Tower.OnTowerSelected += HandleTowerSelected;
+            Tower.OnTowerDeselected += HandleTowerDeselected;
+            UpdateUpgradeButtonInteractable();
         }
 
         private void Start()
         {
             WireButtons();
             UpdatePriceLabels();
+            UpdateUpgradeButtonInteractable();
+        }
+
+        private void OnDisable()
+        {
+            Tower.OnTowerSelected -= HandleTowerSelected;
+            Tower.OnTowerDeselected -= HandleTowerDeselected;
         }
 
         private void OnDestroy()
         {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
             UnwireButtons();
+        }
+
+        private void HandleTowerSelected(Tower tower)
+        {
+            UpdateUpgradeButtonInteractable();
+        }
+
+        private void HandleTowerDeselected(Tower tower)
+        {
+            UpdateUpgradeButtonInteractable();
         }
 
         /// <summary>
@@ -139,6 +197,193 @@ namespace UI
                 }
                 if (sw != null) shoppingWindow = sw;
             }
+
+            // ShoppingWindow üzerine ShoppingWindowController bileşeni ekle
+            if (shoppingWindow != null && shoppingWindow.GetComponent<ShoppingWindowController>() == null)
+            {
+                shoppingWindow.AddComponent<ShoppingWindowController>();
+            }
+        }
+
+        /// <summary>
+        /// Butonların alt objelerinin (Icon, Badge, Text) parent objeye göre oranlanmış güvenli iç yüzey
+        /// anchor değerlerini (offsetMin=0, offsetMax=0, sizeDelta=0) uygular.
+        /// Görsellerin parent sınırlarının dışına taşmasını engeller.
+        /// </summary>
+        public void AdjustChildAnchorsAndAspect()
+        {
+            // 1. ShopBtn -> Icon (Tekil İkon: X: 0.25 - 0.75, Y: 0.33 - 0.77)
+            if (shopBtn != null)
+            {
+                EnsureRectMask(shopBtn);
+                Transform icon = shopBtn.transform.Find("Icon");
+                if (icon != null)
+                {
+                    RectTransform rt = icon.GetComponent<RectTransform>();
+                    if (rt != null)
+                    {
+                        rt.anchorMin = new Vector2(0.25f, 0.33f);
+                        rt.anchorMax = new Vector2(0.75f, 0.77f);
+                        rt.pivot = new Vector2(0.5f, 0.5f);
+                        rt.anchoredPosition = Vector2.zero;
+                        rt.sizeDelta = Vector2.zero;
+                        rt.offsetMin = Vector2.zero;
+                        rt.offsetMax = Vector2.zero;
+                    }
+                    Image img = icon.GetComponent<Image>();
+                    if (img != null) img.preserveAspect = true;
+                }
+            }
+
+            // 2. BuyBtn -> Icon (Badge) & Text (TMP) (İkili Eleman: İkon X: 0.13 - 0.40, Text X: 0.42 - 0.85)
+            if (buyTowerBtn != null)
+            {
+                EnsureRectMask(buyTowerBtn);
+                Transform icon = buyTowerBtn.transform.Find("Icon");
+                if (icon != null)
+                {
+                    RectTransform rt = icon.GetComponent<RectTransform>();
+                    if (rt != null)
+                    {
+                        rt.anchorMin = new Vector2(0.13f, 0.33f);
+                        rt.anchorMax = new Vector2(0.40f, 0.83f);
+                        rt.pivot = new Vector2(0.5f, 0.5f);
+                        rt.anchoredPosition = Vector2.zero;
+                        rt.sizeDelta = Vector2.zero;
+                        rt.offsetMin = Vector2.zero;
+                        rt.offsetMax = Vector2.zero;
+                    }
+                    Image img = icon.GetComponent<Image>();
+                    if (img != null) img.preserveAspect = true;
+
+                    // Badge (Kalkan Rozeti: İkonun sağ-alt çeyreğinde X: 0.60 - 0.90, Y: 0.20 - 0.70)
+                    Transform badgeTrans = icon.Find("Badge");
+                    if (badgeTrans != null)
+                    {
+                        RectTransform badgeRt = badgeTrans.GetComponent<RectTransform>();
+                        if (badgeRt != null)
+                        {
+                            badgeRt.anchorMin = new Vector2(0.60f, 0.20f);
+                            badgeRt.anchorMax = new Vector2(0.90f, 0.70f);
+                            badgeRt.pivot = new Vector2(0.5f, 0.5f);
+                            badgeRt.anchoredPosition = Vector2.zero;
+                            badgeRt.sizeDelta = Vector2.zero;
+                            badgeRt.offsetMin = Vector2.zero;
+                            badgeRt.offsetMax = Vector2.zero;
+                        }
+                        Image badgeImg = badgeTrans.GetComponent<Image>();
+                        if (badgeImg != null) badgeImg.preserveAspect = true;
+                    }
+                }
+
+                Transform textTrans = buyTowerBtn.transform.Find("Text (TMP)");
+                if (textTrans != null)
+                {
+                    RectTransform textRt = textTrans.GetComponent<RectTransform>();
+                    if (textRt != null)
+                    {
+                        textRt.anchorMin = new Vector2(0.42f, 0.35f);
+                        textRt.anchorMax = new Vector2(0.85f, 0.80f);
+                        textRt.pivot = new Vector2(0.5f, 0.5f);
+                        textRt.anchoredPosition = Vector2.zero;
+                        textRt.sizeDelta = Vector2.zero;
+                        textRt.offsetMin = Vector2.zero;
+                        textRt.offsetMax = Vector2.zero;
+                    }
+                    TextMeshProUGUI tmp = textTrans.GetComponent<TextMeshProUGUI>();
+                    if (tmp != null)
+                    {
+                        tmp.enableAutoSizing = true;
+                        tmp.fontSizeMin = 20;
+                        tmp.fontSizeMax = 44;
+                        tmp.alignment = TextAlignmentOptions.Center;
+                        tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                        tmp.overflowMode = TextOverflowModes.Ellipsis;
+                    }
+                }
+            }
+
+            // 3. UpgradeBtn -> Icon & Text (TMP) (İkili Eleman: İkon X: 0.13 - 0.40, Text X: 0.42 - 0.85)
+            if (upgradeShieldBtn != null)
+            {
+                EnsureRectMask(upgradeShieldBtn);
+                Transform icon = upgradeShieldBtn.transform.Find("Icon");
+                if (icon != null)
+                {
+                    RectTransform rt = icon.GetComponent<RectTransform>();
+                    if (rt != null)
+                    {
+                        rt.anchorMin = new Vector2(0.13f, 0.33f);
+                        rt.anchorMax = new Vector2(0.40f, 0.83f);
+                        rt.pivot = new Vector2(0.5f, 0.5f);
+                        rt.anchoredPosition = Vector2.zero;
+                        rt.sizeDelta = Vector2.zero;
+                        rt.offsetMin = Vector2.zero;
+                        rt.offsetMax = Vector2.zero;
+                    }
+                    Image img = icon.GetComponent<Image>();
+                    if (img != null) img.preserveAspect = true;
+                }
+
+                Transform textTrans = upgradeShieldBtn.transform.Find("Text (TMP)");
+                if (textTrans != null)
+                {
+                    RectTransform textRt = textTrans.GetComponent<RectTransform>();
+                    if (textRt != null)
+                    {
+                        textRt.anchorMin = new Vector2(0.42f, 0.35f);
+                        textRt.anchorMax = new Vector2(0.85f, 0.80f);
+                        textRt.pivot = new Vector2(0.5f, 0.5f);
+                        textRt.anchoredPosition = Vector2.zero;
+                        textRt.sizeDelta = Vector2.zero;
+                        textRt.offsetMin = Vector2.zero;
+                        textRt.offsetMax = Vector2.zero;
+                    }
+                    TextMeshProUGUI tmp = textTrans.GetComponent<TextMeshProUGUI>();
+                    if (tmp != null)
+                    {
+                        tmp.enableAutoSizing = true;
+                        tmp.fontSizeMin = 20;
+                        tmp.fontSizeMax = 44;
+                        tmp.alignment = TextAlignmentOptions.Center;
+                        tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                        tmp.overflowMode = TextOverflowModes.Ellipsis;
+                    }
+                }
+            }
+
+            // 4. TrashBtn -> Icon (Tekil İkon: X: 0.25 - 0.75, Y: 0.33 - 0.80)
+            if (trashBtn != null)
+            {
+                EnsureRectMask(trashBtn);
+                Transform icon = trashBtn.transform.Find("Icon");
+                if (icon != null)
+                {
+                    RectTransform rt = icon.GetComponent<RectTransform>();
+                    if (rt != null)
+                    {
+                        rt.anchorMin = new Vector2(0.25f, 0.33f);
+                        rt.anchorMax = new Vector2(0.75f, 0.80f);
+                        rt.pivot = new Vector2(0.5f, 0.5f);
+                        rt.anchoredPosition = Vector2.zero;
+                        rt.sizeDelta = Vector2.zero;
+                        rt.offsetMin = Vector2.zero;
+                        rt.offsetMax = Vector2.zero;
+                    }
+                    Image img = icon.GetComponent<Image>();
+                    if (img != null) img.preserveAspect = true;
+                }
+            }
+        }
+
+        private void EnsureRectMask(Button btn)
+        {
+            if (btn == null) return;
+            RectMask2D mask = btn.GetComponent<RectMask2D>();
+            if (mask == null)
+            {
+                btn.gameObject.AddComponent<RectMask2D>();
+            }
         }
 
         private void WireButtons()
@@ -167,14 +412,18 @@ namespace UI
                 trashBtn.onClick.AddListener(OnTrashButtonClicked);
             }
 
-            // ShoppingWindow altındaki CloseButton'a da otomatik kapatma dinleyicisi bağla
+            // ShoppingWindow altındaki Close butonlarına otomatik kapatma dinleyicisi bağla
             if (shoppingWindow != null)
             {
-                Button closeBtn = shoppingWindow.GetComponentInChildren<Button>(true);
-                if (closeBtn != null)
+                Button[] allBtns = shoppingWindow.GetComponentsInChildren<Button>(true);
+                for (int i = 0; i < allBtns.Length; i++)
                 {
-                    closeBtn.onClick.RemoveListener(CloseShop);
-                    closeBtn.onClick.AddListener(CloseShop);
+                    Button b = allBtns[i];
+                    if (b != null && (b.name.IndexOf("close", StringComparison.OrdinalIgnoreCase) >= 0 || allBtns.Length == 1))
+                    {
+                        b.onClick.RemoveListener(CloseShop);
+                        b.onClick.AddListener(CloseShop);
+                    }
                 }
             }
         }
@@ -199,40 +448,49 @@ namespace UI
             }
         }
 
-        #region 1. Dükkan (Shop) İşlemleri
+        #region 1. Dükkan (ShoppingWindow) – Oyun Akışının Kontrolü
         /// <summary>
-        /// Mağaza ekranını açar.
+        /// Mağaza ekranını açar ve oyun akışını (Game Flow) durdurur.
         /// </summary>
         public void OpenShop()
         {
             AnimateButtonClick(shopBtn);
 
+            // 1. Oyun akışını durdur
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.PauseGame();
+            }
+            else
+            {
+                Time.timeScale = 0f;
+            }
+
+            // 2. Pencereyi aç
             if (shoppingWindow != null)
             {
                 shoppingWindow.SetActive(true);
                 OnShopOpened?.Invoke();
-                Debug.Log($"[{nameof(ActionAreaController)}] Mağaza (ShoppingWindow) açıldı.");
+                Debug.Log($"[{nameof(ActionAreaController)}] Mağaza (ShoppingWindow) açıldı -> Oyun akışı durduruldu.");
+            }
+            else if (UIManager.Instance != null)
+            {
+                UIManager.Instance.OpenScreen(ScreenType.Shop);
+                OnShopOpened?.Invoke();
+                Debug.Log($"[{nameof(ActionAreaController)}] UIManager üzerinden Mağaza açıldı -> Oyun akışı durduruldu.");
             }
             else
             {
-                // Fallback: UIManager
-                if (UIManager.Instance != null)
-                {
-                    UIManager.Instance.OpenScreen(ScreenType.Shop);
-                    OnShopOpened?.Invoke();
-                }
-                else
-                {
-                    Debug.LogWarning($"[{nameof(ActionAreaController)}] ShoppingWindow nesnesi bulunamadı!");
-                }
+                Debug.LogWarning($"[{nameof(ActionAreaController)}] ShoppingWindow nesnesi bulunamadı!");
             }
         }
 
         /// <summary>
-        /// Mağaza ekranını kapatır.
+        /// Mağaza ekranını kapatır ve oyun akışının durdurulduğu noktadan devam etmesini sağlar.
         /// </summary>
         public void CloseShop()
         {
+            // 1. Pencereyi kapat
             if (shoppingWindow != null)
             {
                 shoppingWindow.SetActive(false);
@@ -242,42 +500,50 @@ namespace UI
             {
                 UIManager.Instance.CloseScreen(ScreenType.Shop);
             }
+
+            // 2. Oyun akışını kaldığı yerden devam ettir
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.ResumeGame();
+            }
+            else
+            {
+                Time.timeScale = 1f;
+            }
+
+            OnShopClosed?.Invoke();
         }
         #endregion
 
-        #region 2. Kule Satın Alma (Buy Tower) İşlemleri
+        #region 2. BuyBtn – Kule Oluşturma İşlevi
         /// <summary>
-        /// 2000 Altın karşılığında MergeGrid üzerinde boş bir slota Tier 1 yeni kule satın alıp yerleştirir.
+        /// Butona basıldığında yeni bir kule oluşturur ve sahnedeki uygun boş slota yerleştirir.
+        /// Sahnede boş slot bulunmuyorsa işlem yapılmaz ve "Boş slot olmadığı için kule oluşturamazsınız." uyarısı gösterilir.
         /// </summary>
         public void BuyTower()
         {
             AnimateButtonClick(buyTowerBtn);
 
-            // Altın kontrolü
-            if (CurrencyManager.Instance != null && !CurrencyManager.Instance.HasEnoughGold(towerPrice))
-            {
-                Debug.LogWarning($"[{nameof(ActionAreaController)}] Yetersiz altın! Gerekli: {towerPrice}, Mevcut: {CurrencyManager.Instance.CurrentGold}");
-                TriggerShakeAnimation(buyTowerBtn);
-                return;
-            }
-
-            // Boş grid slotu kontrolü
+            // GameManager kontrolü
             if (GameManager.Instance == null)
             {
                 Debug.LogWarning($"[{nameof(ActionAreaController)}] GameManager bulunamadı!");
                 return;
             }
 
+            // Sahnedeki uygun boş slotu tespit et
             Transform emptySlot = GameManager.Instance.GetEmptyGridSlot();
             if (emptySlot == null)
             {
-                Debug.LogWarning($"[{nameof(ActionAreaController)}] Izgarada boş slot bulunamadı! Kule üretilemiyor.");
+                // Boş slot bulunamadığında kullanıcıya uyarı mesajı göster ve işlemi iptal et
+                string emptySlotWarning = "Boş slot olmadığı için kule oluşturamazsınız.";
+                ShowWarningMessage(emptySlotWarning);
                 TriggerShakeAnimation(buyTowerBtn);
                 return;
             }
 
-            // Altını harca
-            if (CurrencyManager.Instance != null)
+            // Altın kontrolü (mevcutsa harcanır)
+            if (CurrencyManager.Instance != null && CurrencyManager.Instance.HasEnoughGold(towerPrice))
             {
                 CurrencyManager.Instance.SpendGold(towerPrice, true);
             }
@@ -287,61 +553,218 @@ namespace UI
             if (newTower != null)
             {
                 OnTowerPurchased?.Invoke(newTower);
-                Debug.Log($"[{nameof(ActionAreaController)}] {towerPrice} Altın karşılığında yeni kule satın alındı: {newTower.name} -> {emptySlot.name}");
+                Debug.Log($"[{nameof(ActionAreaController)}] Yeni kule başarıyla oluşturuldu: {newTower.name} -> Slot: {emptySlot.name}");
             }
+        }
+
+        /// <summary>
+        /// Kullanıcıya ekran üzerinde toast uyarısı ve konsolda log gösterir.
+        /// </summary>
+        public void ShowWarningMessage(string message)
+        {
+            Debug.LogWarning(message);
+            OnWarningOccurred?.Invoke(message);
+
+            if (_toastCoroutine != null)
+            {
+                StopCoroutine(_toastCoroutine);
+            }
+            _toastCoroutine = StartCoroutine(ToastMessageRoutine(message));
+        }
+
+        private IEnumerator ToastMessageRoutine(string message)
+        {
+            if (warningToastPanel == null || warningToastText == null)
+            {
+                SetupToastPanel();
+            }
+
+            if (warningToastText != null)
+            {
+                warningToastText.text = message;
+            }
+
+            if (warningToastPanel != null)
+            {
+                warningToastPanel.SetActive(true);
+                warningToastPanel.transform.SetAsLastSibling();
+
+                CanvasGroup cg = warningToastPanel.GetComponent<CanvasGroup>();
+                if (cg == null) cg = warningToastPanel.AddComponent<CanvasGroup>();
+
+                // Fade In (0.15s)
+                float elapsed = 0f;
+                float duration = 0.15f;
+                while (elapsed < duration)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    cg.alpha = Mathf.Clamp01(elapsed / duration);
+                    yield return null;
+                }
+                cg.alpha = 1f;
+
+                // Ekranda kalma süresi (2.0s)
+                yield return new WaitForSecondsRealtime(2.0f);
+
+                // Fade Out (0.25s)
+                elapsed = 0f;
+                duration = 0.25f;
+                while (elapsed < duration)
+                {
+                    elapsed += Time.unscaledDeltaTime;
+                    cg.alpha = Mathf.Clamp01(1f - (elapsed / duration));
+                    yield return null;
+                }
+                cg.alpha = 0f;
+                warningToastPanel.SetActive(false);
+            }
+
+            _toastCoroutine = null;
+        }
+
+        private void SetupToastPanel()
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas == null)
+            {
+                canvas = FindAnyObjectByType<Canvas>();
+            }
+            if (canvas == null) return;
+
+            Transform existing = canvas.transform.Find("ToastWarningPanel");
+            if (existing != null)
+            {
+                warningToastPanel = existing.gameObject;
+                warningToastText = warningToastPanel.GetComponentInChildren<TextMeshProUGUI>();
+                return;
+            }
+
+            GameObject panelObj = new GameObject("ToastWarningPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+            panelObj.transform.SetParent(canvas.transform, false);
+
+            RectTransform rt = panelObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.15f, 0.45f);
+            rt.anchorMax = new Vector2(0.85f, 0.55f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+
+            Image bg = panelObj.GetComponent<Image>();
+            bg.color = new Color(0.12f, 0.12f, 0.15f, 0.92f);
+
+            GameObject textObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            textObj.transform.SetParent(panelObj.transform, false);
+
+            RectTransform textRt = textObj.GetComponent<RectTransform>();
+            textRt.anchorMin = Vector2.zero;
+            textRt.anchorMax = Vector2.one;
+            textRt.offsetMin = new Vector2(20f, 10f);
+            textRt.offsetMax = new Vector2(-20f, -10f);
+
+            TextMeshProUGUI tmp = textObj.GetComponent<TextMeshProUGUI>();
+            tmp.text = "";
+            tmp.fontSize = 28f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.color = new Color(1f, 0.85f, 0.3f, 1f);
+            tmp.textWrappingMode = TextWrappingModes.Normal;
+
+            warningToastPanel = panelObj;
+            warningToastText = tmp;
+            warningToastPanel.SetActive(false);
         }
         #endregion
 
-        #region 3. Savunma & Kalkan Yükseltme (Upgrade Shield) İşlemleri
+        #region 3. UpgradeBtn – Kule Yükseltme İşlevi
         /// <summary>
-        /// 2300 Altın karşılığında hattaki kulelerin canını fuller, zırh/kalkan seviyesini yükseltir ve hasar direncini artırır.
+        /// Kule yükseltme butonunun Interactable durumunu kurala göre günceller:
+        /// - Herhangi bir kule seçilmediğinde: false (disable)
+        /// - Bir kule seçildiğinde: true (active)
+        /// - Seçili kule maksimum kalkan seviyesine ulaştığında: false (disable)
+        /// </summary>
+        public void UpdateUpgradeButtonInteractable()
+        {
+            if (upgradeShieldBtn == null) return;
+
+            if (SelectedTower == null)
+            {
+                // Kural: Herhangi bir kule seçilmediğinde UpgradeBtn butonunun Interactable özelliği false (disable) olmalıdır.
+                upgradeShieldBtn.interactable = false;
+            }
+            else
+            {
+                // Kural: Bir kule seçildiğinde UpgradeBtn butonunun Interactable özelliği true olmalıdır.
+                // Kural: Seçili kule maksimum kalkan seviyesine ulaştığında daha fazla yükseltme yapılmamalıdır.
+                bool isMaxShield = SelectedTower.IsMaxShieldLevel;
+                upgradeShieldBtn.interactable = !isMaxShield;
+            }
+        }
+
+        /// <summary>
+        /// Seçili kulenin kalkan seviyesini yükseltir.
+        /// Kalkan yükseltme işlemi, kulenin tanımlanmış maksimum kalkan seviyesini aşmayacak şekilde gerçekleştirilir.
         /// </summary>
         public void UpgradeShieldDefense()
         {
             AnimateButtonClick(upgradeShieldBtn);
 
-            // Altın kontrolü
-            if (CurrencyManager.Instance != null && !CurrencyManager.Instance.HasEnoughGold(shieldPrice))
+            // 1. Kule seçilmiş mi?
+            if (SelectedTower == null)
             {
-                Debug.LogWarning($"[{nameof(ActionAreaController)}] Yetersiz altın! Gerekli: {shieldPrice}, Mevcut: {CurrencyManager.Instance.CurrentGold}");
+                Debug.LogWarning($"[{nameof(ActionAreaController)}] Kule yükseltilemedi: Hiçbir kule seçili değil!");
+                UpdateUpgradeButtonInteractable();
                 TriggerShakeAnimation(upgradeShieldBtn);
                 return;
             }
 
-            if (GameManager.Instance == null)
+            // 2. Maksimum kalkan seviyesine ulaşıldı mı?
+            if (SelectedTower.IsMaxShieldLevel)
             {
-                Debug.LogWarning($"[{nameof(ActionAreaController)}] GameManager bulunamadı!");
+                Debug.LogWarning($"[{nameof(ActionAreaController)}] Seçili kule ({SelectedTower.name}) zaten maksimum kalkan seviyesine ({SelectedTower.MaxShieldLevel}) ulaştı! Daha fazla yükseltme yapılamaz.");
+                UpdateUpgradeButtonInteractable();
+                TriggerShakeAnimation(upgradeShieldBtn);
                 return;
             }
 
-            // Altını harca
-            if (CurrencyManager.Instance != null)
+            // 3. Altın harcaması (varsa)
+            if (CurrencyManager.Instance != null && CurrencyManager.Instance.HasEnoughGold(shieldPrice))
             {
                 CurrencyManager.Instance.SpendGold(shieldPrice, true);
             }
 
-            // Aktif hatta bulunan tüm kulelerin canını doldur ve kalkan/maksimum can bonusu ekle
-            int upgradedCount = 0;
-            if (GameManager.Instance.ActiveSlots != null)
+            // 4. Kalkan seviyesini yükselt
+            bool upgraded = SelectedTower.UpgradeShield(shieldHealthBonus);
+            if (upgraded)
             {
-                for (int i = 0; i < GameManager.Instance.ActiveSlots.Count; i++)
-                {
-                    Tower towerInLane = GameManager.Instance.GetTowerAtActiveSlot(i);
-                    if (towerInLane != null && towerInLane.gameObject.activeInHierarchy)
-                    {
-                        var health = towerInLane.HealthController;
-                        if (health != null && !health.IsDead)
-                        {
-                            health.IncreaseMaxHealth(shieldHealthBonus, true);
-                            health.Heal(health.MaxHealth);
-                            upgradedCount++;
-                        }
-                    }
-                }
+                OnShieldUpgraded?.Invoke(shieldHealthBonus);
+                OnTowerShieldUpgraded?.Invoke(SelectedTower, SelectedTower.ShieldLevel);
+                Debug.Log($"[{nameof(ActionAreaController)}] Seçili kulenin ({SelectedTower.name}) kalkan seviyesi başarıyla yükseltildi: Lv.{SelectedTower.ShieldLevel}/{SelectedTower.MaxShieldLevel}");
             }
 
-            OnShieldUpgraded?.Invoke(shieldHealthBonus);
-            Debug.Log($"[{nameof(ActionAreaController)}] {shieldPrice} Altın karşılığında kalkan & savunma yükseltildi! {upgradedCount} aktif kule güçlendirildi (+{shieldHealthBonus} Maksimum Can/Kalkan).");
+            // 5. Buton interactable durumunu yenile (maksimuma ulaştıysa disable olur)
+            UpdateUpgradeButtonInteractable();
+        }
+
+        /// <summary>
+        /// Belirtilen kuleyi seçer.
+        /// </summary>
+        public void SelectTower(Tower tower)
+        {
+            if (tower != null)
+            {
+                tower.Select();
+            }
+            else
+            {
+                DeselectTower();
+            }
+        }
+
+        /// <summary>
+        /// Kule seçimini kaldırır.
+        /// </summary>
+        public void DeselectTower()
+        {
+            Tower.DeselectAll();
         }
         #endregion
 
@@ -401,6 +824,11 @@ namespace UI
         public void RecycleTower(Tower tower)
         {
             if (tower == null) return;
+
+            if (SelectedTower == tower)
+            {
+                DeselectTower();
+            }
 
             int refund = recycleRefundAmount;
             if (tower.Data != null && tower.Data.Tier > 1)
