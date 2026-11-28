@@ -501,8 +501,12 @@ namespace UI
                 UIManager.Instance.CloseScreen(ScreenType.Shop);
             }
 
-            // 2. Oyun akışını kaldığı yerden devam ettir
-            if (GameManager.Instance != null)
+            // 2. Oyun akışını kaldığı yerden devam ettir (başka bir engelleyici UI ekranı açık değilse)
+            if (UIManager.Instance != null && UIManager.Instance.HasBlockingScreenOpen())
+            {
+                UIManager.Instance.RefreshGamePauseState();
+            }
+            else if (GameManager.Instance != null)
             {
                 GameManager.Instance.ResumeGame();
             }
@@ -515,13 +519,20 @@ namespace UI
         }
         #endregion
 
+        private static bool IsGameplayPaused()
+        {
+            return (GameManager.Instance != null && GameManager.Instance.IsGamePaused) || Time.timeScale <= 0f;
+        }
+
         #region 2. BuyBtn – Kule Oluşturma İşlevi
         /// <summary>
         /// Butona basıldığında yeni bir kule oluşturur ve sahnedeki uygun boş slota yerleştirir.
-        /// Sahnede boş slot bulunmuyorsa işlem yapılmaz ve "Boş slot olmadığı için kule oluşturamazsınız." uyarısı gösterilir.
+        /// Sahnede boş slot bulunmuyorsa işlem yapılmaz ve "Boş slot olmadığı için kule oluşturamazınız." uyarısı gösterilir.
         /// </summary>
         public void BuyTower()
         {
+            if (IsGameplayPaused()) return;
+
             AnimateButtonClick(buyTowerBtn);
 
             // GameManager kontrolü
@@ -705,6 +716,8 @@ namespace UI
         /// </summary>
         public void UpgradeShieldDefense()
         {
+            if (IsGameplayPaused()) return;
+
             AnimateButtonClick(upgradeShieldBtn);
 
             // 1. Kule seçilmiş mi?
@@ -749,6 +762,8 @@ namespace UI
         /// </summary>
         public void SelectTower(Tower tower)
         {
+            if (IsGameplayPaused()) return;
+
             if (tower != null)
             {
                 tower.Select();
@@ -774,6 +789,8 @@ namespace UI
         /// </summary>
         public void OnTrashButtonClicked()
         {
+            if (IsGameplayPaused()) return;
+
             AnimateButtonClick(trashBtn);
 
             Tower towerToRecycle = FindLowestTierGridTower();
@@ -793,6 +810,7 @@ namespace UI
         /// </summary>
         public void OnDrop(PointerEventData eventData)
         {
+            if (IsGameplayPaused()) return;
             if (eventData == null || eventData.pointerDrag == null) return;
 
             Tower tower = eventData.pointerDrag.GetComponent<Tower>() ?? eventData.pointerDrag.GetComponentInParent<Tower>();
@@ -807,6 +825,7 @@ namespace UI
         /// </summary>
         public bool TryRecycleDroppedTower(Vector2 screenPoint, Tower tower)
         {
+            if (IsGameplayPaused()) return false;
             if (tower == null || trashBtn == null) return false;
 
             RectTransform trashRt = trashBtn.GetComponent<RectTransform>();

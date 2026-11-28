@@ -150,16 +150,54 @@ namespace Game
             }
         }
 
+        private static bool IsGameplayPaused()
+        {
+            return (GameManager.Instance != null && GameManager.Instance.IsGamePaused) || Time.timeScale <= 0f;
+        }
+
+        private void OnEnable()
+        {
+            GameManager.OnGamePauseToggled += HandleGamePauseToggled;
+        }
+
         private void OnDisable()
         {
+            GameManager.OnGamePauseToggled -= HandleGamePauseToggled;
             StopSnapAnimation();
             _isDragging = false;
             SetRaycastsBlocked(true);
         }
 
+        private void HandleGamePauseToggled(bool isPaused)
+        {
+            if (isPaused && _isDragging)
+            {
+                CancelDragging();
+            }
+        }
+
+        private void CancelDragging()
+        {
+            if (!_isDragging) return;
+            _isDragging = false;
+            SetRaycastsBlocked(true);
+
+            Collider2D col = GetComponent<Collider2D>();
+            if (col != null) col.enabled = true;
+
+            Transform fallbackSlot = _originalSlot != null ? _originalSlot : currentSlot;
+            if (fallbackSlot != null)
+            {
+                SetCurrentSlot(fallbackSlot, animate: false, snapImmediate: true);
+                OnSnapBack?.Invoke();
+            }
+        }
+
         #region EventSystems Drag & Drop
         public void OnPointerDown(PointerEventData eventData)
         {
+            if (IsGameplayPaused()) return;
+
             // EventSystems raycast yakalamasını garantiye almak için
             StopSnapAnimation();
 
@@ -172,6 +210,8 @@ namespace Game
 
         public void OnPointerClick(PointerEventData eventData)
         {
+            if (IsGameplayPaused()) return;
+
             if (!_isDragging && tower != null)
             {
                 tower.Select();
@@ -180,11 +220,18 @@ namespace Game
 
         public void OnBeginDrag(PointerEventData eventData)
         {
+            if (IsGameplayPaused()) return;
+
             StartDragging(eventData);
         }
 
         public void OnDrag(PointerEventData eventData)
         {
+            if (IsGameplayPaused())
+            {
+                CancelDragging();
+                return;
+            }
             if (!_isDragging) return;
 
             Camera cam = GetEventCamera(eventData);
@@ -197,15 +244,21 @@ namespace Game
 
         public void OnEndDrag(PointerEventData eventData)
         {
-            if (_isDragging)
+            if (!_isDragging) return;
+            if (IsGameplayPaused())
             {
-                EndDragging(eventData);
+                CancelDragging();
+                return;
             }
+            EndDragging(eventData);
         }
         #endregion
 
         public void StartDragging(PointerEventData eventData = null)
         {
+            if (IsGameplayPaused())
+                return;
+
             if (tower != null && tower.HealthController != null && tower.HealthController.IsDead)
                 return;
 

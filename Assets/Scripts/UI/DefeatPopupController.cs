@@ -101,6 +101,15 @@ namespace UI
                 popupRoot.SetActive(true);
             }
 
+            if (GameManager.Instance != null)
+            {
+                GameManager.Instance.PauseGame();
+            }
+            else
+            {
+                Time.timeScale = 0f;
+            }
+
             EnsureListeners();
 
             if (titleText != null)
@@ -154,6 +163,19 @@ namespace UI
             if (popupRoot != null)
             {
                 popupRoot.SetActive(false);
+            }
+
+            if (UIManager.Instance != null && UIManager.Instance.HasBlockingScreenOpen())
+            {
+                UIManager.Instance.RefreshGamePauseState();
+            }
+            else if (GameManager.Instance != null)
+            {
+                GameManager.Instance.ResumeGame();
+            }
+            else
+            {
+                Time.timeScale = 1f;
             }
         }
 

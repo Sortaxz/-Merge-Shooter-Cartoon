@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using System.Linq;
+using Game;
 
 namespace UI
 {
@@ -14,6 +15,8 @@ namespace UI
         [Tooltip("List of all managed UI screens.")]
         [SerializeField] private List<UIScreen> screens = new List<UIScreen>();
 
+        private bool _isBatchUpdating;
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -24,14 +27,21 @@ namespace UI
             Instance = this;
         }
 
+        private void Start()
+        {
+            RefreshGamePauseState();
+        }
+
         /// <summary>
         /// Opens a single screen by its type and closes all others.
         /// </summary>
         /// <param name="screenType">The type of the screen to open.</param>
         public void OpenScreen(ScreenType screenType)
         {
+            _isBatchUpdating = true;
             foreach (var screen in screens)
             {
+                if (screen == null) continue;
                 if (screen.screenType == screenType)
                 {
                     screen.Show();
@@ -41,6 +51,8 @@ namespace UI
                     screen.Hide();
                 }
             }
+            _isBatchUpdating = false;
+            RefreshGamePauseState();
         }
 
         /// <summary>
@@ -49,8 +61,10 @@ namespace UI
         /// <param name="screenTypes">The types of the screens to open.</param>
         public void OpenScreens(params ScreenType[] screenTypes)
         {
+            _isBatchUpdating = true;
             foreach (var screen in screens)
             {
+                if (screen == null) continue;
                 if (screenTypes.Contains(screen.screenType))
                 {
                     screen.Show();
@@ -60,6 +74,8 @@ namespace UI
                     screen.Hide();
                 }
             }
+            _isBatchUpdating = false;
+            RefreshGamePauseState();
         }
 
         /// <summary>
@@ -68,13 +84,17 @@ namespace UI
         /// <param name="screenType">The type of the screen to close.</param>
         public void CloseScreen(ScreenType screenType)
         {
+            _isBatchUpdating = true;
             foreach (var screen in screens)
             {
+                if (screen == null) continue;
                 if (screen.screenType == screenType)
                 {
                     screen.Hide();
                 }
             }
+            _isBatchUpdating = false;
+            RefreshGamePauseState();
         }
 
         /// <summary>
@@ -82,10 +102,64 @@ namespace UI
         /// </summary>
         public void CloseAllScreens()
         {
+            _isBatchUpdating = true;
             foreach (var screen in screens)
             {
+                if (screen == null) continue;
                 screen.Hide();
             }
+            _isBatchUpdating = false;
+            RefreshGamePauseState();
+        }
+
+        /// <summary>
+        /// Returns true if any screen other than GamePlay and None is currently active.
+        /// </summary>
+        public bool HasBlockingScreenOpen()
+        {
+            return screens.Any(s =>
+                s != null &&
+                s.gameObject.activeInHierarchy &&
+                IsBlockingScreen(s.screenType));
+        }
+
+        /// <summary>
+        /// Checks active screens and pauses or resumes the game flow accordingly.
+        /// Any active screen other than GamePlay and None pauses the game; music continues unaffected.
+        /// </summary>
+        public void RefreshGamePauseState()
+        {
+            if (_isBatchUpdating) return;
+
+            bool hasBlockingScreen = HasBlockingScreenOpen();
+
+            if (hasBlockingScreen)
+            {
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.PauseGame();
+                }
+                else
+                {
+                    Time.timeScale = 0f;
+                }
+            }
+            else
+            {
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.ResumeGame();
+                }
+                else
+                {
+                    Time.timeScale = 1f;
+                }
+            }
+        }
+
+        private static bool IsBlockingScreen(ScreenType screenType)
+        {
+            return screenType != ScreenType.None && screenType != ScreenType.GamePlay;
         }
 
         /// <summary>

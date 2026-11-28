@@ -32,8 +32,12 @@ namespace UI
 
         private void OnDisable()
         {
-            // Oyun akışını kaldığı yerden devam ettir
-            if (GameManager.Instance != null)
+            // Oyun akışını kaldığı yerden devam ettir (başka bir engelleyici UI ekranı açık değilse)
+            if (UIManager.Instance != null && UIManager.Instance.HasBlockingScreenOpen())
+            {
+                UIManager.Instance.RefreshGamePauseState();
+            }
+            else if (GameManager.Instance != null)
             {
                 GameManager.Instance.ResumeGame();
             }

@@ -105,7 +105,7 @@ namespace Game.Editor
                 goldTmp.alignment = TextAlignmentOptions.MidlineRight;
                 goldTmp.color = new Color(1f, 0.92f, 0.4f, 1f);
                 goldTmp.fontStyle = FontStyles.Bold;
-                goldTmp.enableWordWrapping = false;
+                goldTmp.textWrappingMode = TextWrappingModes.NoWrap;
 
                 currencyUI.SetReferences(goldTmp, coinBg.GetComponent<RectTransform>());
                 EditorUtility.SetDirty(coinBg);
@@ -201,7 +201,7 @@ namespace Game.Editor
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.color = new Color(1f, 0.9f, 0.2f, 1f);
-            tmp.enableWordWrapping = false;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(temp, path);
             Object.DestroyImmediate(temp);

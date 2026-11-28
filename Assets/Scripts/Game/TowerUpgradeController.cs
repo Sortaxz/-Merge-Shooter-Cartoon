@@ -107,6 +107,9 @@ namespace Game
         /// <returns>Upgrade başarılı olduysa true döner.</returns>
         public bool TryUpgrade()
         {
+            if ((GameManager.Instance != null && GameManager.Instance.IsGamePaused) || Time.timeScale <= 0f)
+                return false;
+
             if (!CanUpgrade())
             {
                 string reason = IsMaxLevel ? "Kule zaten maksimum upgrade seviyesinde!" : "Bu seviyede yükseltme mevcut değil!";

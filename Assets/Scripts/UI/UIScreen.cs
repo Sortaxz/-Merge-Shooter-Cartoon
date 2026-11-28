@@ -35,5 +35,15 @@ namespace UI
             onScreenClosed?.Invoke();
             gameObject.SetActive(false);
         }
+
+        private void OnEnable()
+        {
+            UIManager.Instance?.RefreshGamePauseState();
+        }
+
+        private void OnDisable()
+        {
+            UIManager.Instance?.RefreshGamePauseState();
+        }
     }
 }
