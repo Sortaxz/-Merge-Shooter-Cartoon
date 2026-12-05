@@ -4,12 +4,18 @@ using SaveSystem.Data;
 
 namespace SaveSystem.Models
 {
-    public class PlayerData : IMigratable
+    public class PlayerData : IMigratable, ISaveMetadata
     {
         public int Version { get; set; } = 1;
         
         [Newtonsoft.Json.JsonIgnore]
         public int CurrentVersion => 2; 
+
+        public string OwnerPlayerId { get; set; } = string.Empty;
+        public long Revision { get; set; } = 0;
+        public DateTime LastModifiedUtc { get; set; } = DateTime.MinValue;
+        public DateTime LastSyncedUtc { get; set; } = DateTime.MinValue;
+        public bool PendingCloudSync { get; set; } = false;
 
         public int Currency { get; set; }
         public int Gems { get; set; }
@@ -26,6 +32,13 @@ namespace SaveSystem.Models
                 Gems = 100; // Migration örneği
                 Version = 2;
                 UnityEngine.Debug.Log("[SaveSystem] PlayerData V1 -> V2 göçü (migration) tamamlandı.");
+            }
+
+            if (LastModifiedUtc == DateTime.MinValue && LastExitTime != DateTime.MinValue)
+            {
+                LastModifiedUtc = LastExitTime.Kind == DateTimeKind.Utc
+                    ? LastExitTime
+                    : LastExitTime.ToUniversalTime();
             }
         }
     }

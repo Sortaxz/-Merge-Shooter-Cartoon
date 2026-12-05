@@ -207,6 +207,8 @@ Kaynak: [DefaultSaveSystem](Assets/Scripts/SaveSystem/Core/DefaultSaveSystem.cs)
 
 **Kabul ölçütü:** İki cihazda çevrimdışı ilerleme ve aynı cihazda A→B→A hesap geçişi veri karışmasına yol açmamalı.
 
+**Güncelleme (6 Aralık 2026 — Tamamlandı, EditMode Testleri Geçti):** `ISaveMetadata` (`OwnerPlayerId`, `Revision`, `LastModifiedUtc`, `LastSyncedUtc`, `PendingCloudSync`), `SaveKeyHelper` (`PlayerData_{uid}.save` hesap ayrımı), `SaveConflictResolver` (sahiplik + revizyon + UTC zaman damgası çakışma çözümü), kullanıcı bazlı başarısız bulut yükleme retry kuyruğu (`CloudSyncStorage.FlushPendingUploadsAsync`) ve `SaveManager` hesap uyuşmazlığı korumaları eklendi. Değişen/eklenen dosyalar: `ISaveMetadata.cs`, `SaveStorageModels.cs`, `DataModels.cs`, `CloudSyncStorage.cs`, `DefaultSaveSystem.cs`, `SaveManager.cs`, `FirebaseRealtimeSyncService.cs`, `SaveSystemResilienceTests.cs`. Test durumu: Unity EditMode `SaveSystemResilienceTests` (12/12) + `MergeShooterAcceptanceTests` (34/34) = 46/46 geçti; gerçek Firebase canlı cihaz testi Aşama 1 Madde 6'da yapılacaktır.
+
 ### B03 — Kapanış kaydı ağ isteğine bağlı — P0
 
 **Kanıt:** `SaveGameAsync` yerel yazmadan önce internet zamanı bekliyor. Çıkış/pause callback'leri asenkron çağrı yapıyor. Zaman isteğinde açık timeout yok. Yükleme tamamlanmadan `CurrentPlayerData` erişimine karşı kontrol yok.
@@ -232,6 +234,8 @@ Kaynak: [SaveManager](Assets/Scripts/SaveSystem/Manager/SaveManager.cs), [WorldT
 **Kabul ölçütü:** Ana dosya eksik, kesilmiş, geçersiz Base64 ve geçersiz JSON senaryoları ayrı ayrı kurtarılmalı.
 
 Kaynak: [DiskSaveStorage](Assets/Scripts/SaveSystem/Storage/DiskSaveStorage.cs), [AesEncryptor](Assets/Scripts/SaveSystem/Encryption/AesEncryptor.cs).
+
+**Güncelleme (6 Aralık 2026 — Tamamlandı, EditMode Testleri Geçti):** `DiskSaveStorage` benzersiz `.tmp` + `FileStream.Flush(true)` + atomik `File.Replace` (ve güvenli fallback) ile güncellendi; `IValidatedSaveStorage` üzerinden ana dosya eksik, kesik, geçersiz Base64 ve geçersiz JSON senaryolarında bozuk dosya `quarantine/` klasörüne taşınıp `.bak` yedeğinden otomatik kurtarılıyor, her ikisi de bozuksa sessiz üzerine yazma engelleniyor (`SaveLoadStatus.CorruptedQuarantined`). Test durumu: `SaveSystemResilienceTests` içindeki tüm B04 senaryoları geçti.
 
 ### B05 — Birleştirme işlemi güvenli tamamlanmıyor — P1
 
@@ -328,6 +332,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 **Kanıt:** AES anahtar/IV kaynağa sabit yazılmış, her kayıt için aynı IV kullanılıyor; ayrı bütünlük doğrulaması yok. Zaman servisi çevrimdışı durumda cihaz saatine dönüyor.
 
 **Yapılacak:** Kayıt bütünlüğü ve hata raporlamasını güçlendirmek; ihtiyaç varsa güvenli anahtar saklama kullanmak; ödül/ekonomi otoritesini ayrıca tasarlamak. İnternet zamanı yardımcı sinyal olarak değerlendirilip “tam hile önleme” diye belgelenmemeli.
+
+**Güncelleme (6 Aralık 2026 — Şifreleme Bütünlüğü ve Zaman Koruması Güçlendirildi):** `AesEncryptor` her kayıtta rastgele 16-byte IV ve ayrı türetilmiş anahtarlarla `V2:` AES-256-CBC + HMAC-SHA256 (Encrypt-then-MAC, sabit zamanlı MAC karşılaştırması) formatına yükseltildi; eski V1 sabit-IV kayıtlar geriye dönük uyumlu okunmaya devam ediyor. `WorldTimeApiProvider` için 3 sn `request.timeout` ve `DateTimeKind.Utc` invariant ayrıştırma eklendi; yardımcı sinyal olarak kullanılıyor. Not: Üretim aşamasında anahtar saklama/sunucu otoritesi ayrı yayın güvenliği adımı olarak korunur.
 
 ### B16 — Platform ve dağıtım hazırlığı eksik — P1, mobil hedefleniyorsa
 
@@ -650,3 +656,12 @@ Her çalışma oturumunun sonunda kısa bir devir notu bırak: **ne tamamlandı,
 - **Eklenen Kapsam:** Oyunu basitlikten çıkarıp türdeki rakiplerden ayrıştırmak amacıyla önerilen 13 yeni özellik (Çift katmanlı ve yenilgide sıfırlanan Savaş Altını ekonomisi, Seviyeye entegre dinamik slot artma/azalma, Ücretli bot gönderme ve taktik slot yönetimi, Özel yetenek kartları, Seviye 10+ imza bot dalgaları, Rütbe sistemi ve rütbeye özel silahlar, Silah Atölyesi ve atölye silahıyla oyuna başlama, Hibrit Ordu/Asker sekmesi, Silah Skinleri ve Oto Yükseltme) detaylı uygunluk ve mimari analiziyle [`YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md`](YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md) dosyasına yazıldı.
 - **Mevcut Planlarla Uyum:** Bu rapordaki tüm teknik bulgular (`B01–B16`, `İ00–İ10`) ve öncelik sırası korunmuştur; yeni özellikler mevcut Aşama 1–5 sırasını bozmadan [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) Bölüm 4 (Madde 20–29) altına ilgili faz etiketleriyle entegre edilmiştir.
 - **Teknik Etki Notu:** Yeni çift katmanlı para sistemi (Madde 20), `B10` ve `İ05` ekonomi kapsamını genişletir (`RunGold` vs kalıcı `MetaGold`/`Gems`); Aşama 1 Madde 1 doğrulaması tamamlandıktan sonra uygulanacaktır.
+
+### 13.10 Oturum Devir Notu (6 Aralık 2026 — Aşama 1 Madde 1 & 2)
+
+- **Tamamlanan:**
+  - **Aşama 1 — Madde 1 (`İ00`, `B01, B03, B07–B11`):** Çalışma alanı doğrulandı, 34/34 kabul testi geçti ve `cbdd078` commit'i alındı.
+  - **Aşama 1 — Madde 2 (`İ01`, `B02, B04, B15`):** `PlayerData_{uid}.save` hesap ayrımı, `ISaveMetadata` + `SaveConflictResolver` (sahiplik/revizyon/UTC zaman damgası), başarısız bulut yükleme retry kuyruğu, `DiskSaveStorage` atomik `File.Replace` + `.bak` yedekten kurtarma + `quarantine/` karantina akışı, `AesEncryptor` V2 rastgele IV + HMAC-SHA256 (V1 geriye dönük uyumlu) ve `WorldTimeApiProvider` timeout/UTC düzeltmesi tamamlandı.
+- **Doğrulanan Testler:** Unity batchmode EditMode üzerinde toplam **46/46 test geçti** (`MergeShooterAcceptanceTests` 34/34 + `SaveSystemResilienceTests` 12/12).
+- **Doğrulanamayan:** Canlı Firebase Realtime Database + gerçek mobil cihaz (Android/iOS) testi (`FIREBASE_ENABLED`) Aşama 1 Madde 6 kapsamında yapılacaktır.
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 3** (`İ04`, `B05` — Güvenli birleştirme korumaları, önerilen model: `Gemini 4 Neon (Medium)`).

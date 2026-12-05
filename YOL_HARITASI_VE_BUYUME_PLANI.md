@@ -4,8 +4,8 @@
 **Amaç:** [`PROJE_DURUM_VE_GELISTIRME_RAPORU.md`](PROJE_DURUM_VE_GELISTIRME_RAPORU.md) içindeki tüm teknik bulguları (`B01–B16`, `İ00–İ10`, `Aşama A–D`) ve [`YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md`](YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md) kapsamındaki 13 yeni özelliği tek bir sıralı planda, kredi maliyetini koruyan yapay zekâ model atamalarıyla birleştirmek.
 
 > **TEK YETKİLİ YÜRÜTME KAYNAĞI VE AKTİF DURUM**
-> * **Şu Anki Sıradaki Aşama / İşlem:** **Aşama 1 — Madde 2** (`İ01`, `B02, B04, B15`: Kayıt dayanıklılığı, hesap ayrımı (`PlayerData_{uid}.save`) ve `.bak` yedekten kurtarma)
-> * **Önerilen Model:** `Gemini 4 Neon (High)`
+> * **Şu Anki Sıradaki Aşama / İşlem:** **Aşama 1 — Madde 3** (`İ04`, `B05`: Güvenli birleştirme korumaları — max tier (`Tier 10`), tier eşitliği ve rollback garantisi)
+> * **Önerilen Model:** `Gemini 4 Neon (Medium)`
 > * **Yapay Zekâ Talimatı:** Kullanıcı *"sıradaki aşama nedir?"* dediğinde bu kutudaki (ve Bölüm 3'teki `Kesin Yürütme Sırası` listesindeki `[ ]` işaretli ilk) maddeyi, aşamasını ve modelini söyle. Kullanıcı *"yap"* dediğinde doğrudan o tek maddeyi uygula, `[x]` yap, bu kutuyu bir sonraki `[ ]` maddeye güncelle ve [`PROJE_DURUM_VE_GELISTIRME_RAPORU.md`](PROJE_DURUM_VE_GELISTIRME_RAPORU.md) dosyasını da senkronize et.
 
 ---
@@ -34,8 +34,8 @@ Aşağıdaki tablo, rapordaki tüm teknik bulguların (`B01–B16`) ve aşamalar
 | Rapor Kodu | Konu | Bu Plandaki Yeri | Durum |
 | :--- | :--- | :--- | :--- |
 | **İ00 / B07–B11** | Başlangıç doğrulaması, düşman durma, aktif alan, dalga, ekonomi, mermi | **Aşama 1 — Madde 1** | Tamamlandı (34/34 test geçti) |
-| **B01, B03** | Bulut yükleme engeli ve kapanışta yerel kayıt garantisi | **Bölüm 0** (Düzeltildi) | Test edilecek (1.1) |
-| **B02, B04, B15** | Hesap ayrımı, bozuk kayıt/yedek kurtarma, şifreleme bütünlüğü (`İ01`) | **Aşama 1 — Madde 2** | Yapılacak |
+| **B01, B03** | Bulut yükleme engeli ve kapanışta yerel kayıt garantisi | **Bölüm 0** (Düzeltildi) | Tamamlandı (46/46 test geçti) |
+| **B02, B04, B15** | Hesap ayrımı, bozuk kayıt/yedek kurtarma, şifreleme bütünlüğü (`İ01`) | **Aşama 1 — Madde 2** | Tamamlandı (46/46 test geçti) |
 | **B05** | Güvenli birleştirme: max tier, eşitlik ve rollback koruması (`İ04`) | **Aşama 1 — Madde 3** | Yapılacak |
 | **B06, B12, B13** | Ekran oranı/koordinat tutarlılığı, Factory temizliği, tek slot doluluk kuralı (`İ02, İ03`) | **Aşama 1 — Madde 4** | Yapılacak |
 | **İ06** | Sahneyi / ilerlemeyi `PlayerData` ile kaydetme ve geri kurma | **Aşama 1 — Madde 5** | Yapılacak |
@@ -74,7 +74,7 @@ Kredi maliyetini minimumda tutup kod kalitesini korumak için her maddeye işin 
 - [x] **1. Mevcut Çalışma Alanını ve Son Düzeltmeleri Doğrula (`İ00`, `B01, B03, B07–B11`)** — `Model: Gemini 4 Hydrogen (Low)`
   * Commit edilmemiş `EconomySettingsSO`, `SetupEconomyAssetsEditor`, `TowerData_01..10`, `EnemyData_01..10`, `TowerUpgradeController`, `GameManager` teklif havuzu (`RollNextBuyOffer`), `Tower1..10_Prefab` ve yeni `SaveSystem` (`B01, B03`) değişikliklerini Unity Play Mode'da test et.
   * `MergeShooterAcceptanceTests.cs` (29/29) testlerinin tamamının geçtiğini doğrula ve temiz bir commit al.
-- [ ] **2. Kayıt Dayanıklılığı, Hesap Ayrımı ve Yedekten Kurtarma (`İ01`, `B02, B04, B15`)** — `Model: Gemini 4 Neon (High)`
+- [x] **2. Kayıt Dayanıklılığı, Hesap Ayrımı ve Yedekten Kurtarma (`İ01`, `B02, B04, B15`)** — `Model: Gemini 4 Neon (High)`
   * Yerel kayıt dosyalarını kullanıcı kimliğine (`PlayerId`) göre ayır (`PlayerData_{uid}.save`) ve bulut/yerel çakışmasında tarih/revizyon karşılaştırması ekle (`B02`).
   * `DiskSaveStorage` içinde bozuk Base64/JSON veya kesik dosya okunduğunda otomatik `.bak` yedeğinden kurtarma ve bozuk dosyayı karantinaya alma akışını ekle (`B04, B15`).
 - [ ] **3. Güvenli Birleştirme (Merge) Korumaları (`İ04`, `B05`)** — `Model: Gemini 4 Neon (Medium)`

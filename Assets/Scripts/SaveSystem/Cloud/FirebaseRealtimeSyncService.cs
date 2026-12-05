@@ -28,6 +28,7 @@ namespace SaveSystem.Cloud
             catch (Exception ex)
             {
                 Debug.LogError($"[CloudSync] Firebase'den veri çekilemedi: {ex.Message}");
+                throw;
             }
 #else
             Debug.LogWarning("[CloudSync] FIREBASE_ENABLED tanımlı değil. Cloud'dan veri çekilemiyor.");

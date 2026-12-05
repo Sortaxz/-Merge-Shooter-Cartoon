@@ -1,5 +1,8 @@
+using System;
 using System.Threading.Tasks;
 using UnityEngine;
+using Authentication.Managers;
+using Authentication.Models;
 using SaveSystem.Core;
 using SaveSystem.Encryption;
 using SaveSystem.Serialization;
@@ -13,13 +16,27 @@ namespace SaveSystem
     {
         public static SaveManager Instance { get; private set; }
 
+        private DefaultSaveSystem _defaultSaveSystem;
         private ISaveSystem _saveSystem;
+        private CloudSyncStorage _cloudSyncStorage;
         private ITimeProvider _timeProvider;
 
         public PlayerData CurrentPlayerData { get; private set; } = new PlayerData();
-        private bool _isLoaded = false;
+        public bool IsLoaded => _isLoaded;
+        public string LoadedUserId => _loadedUserId;
+        public SaveLoadStatus LastLoadStatus => _lastLoadStatus;
+        public bool HasUnresolvedCloudError => _hasUnresolvedCloudError;
+        public int PendingCloudUploadCount => _cloudSyncStorage != null ? _cloudSyncStorage.PendingUploadCount : 0;
 
-        // NOT: Canlıya (Production) alırken bu key'leri daha güvenli bir şekilde saklayabilirsin
+        private bool _isLoaded = false;
+        private bool _hasUnresolvedCloudError = false;
+        private string _loadedUserId = string.Empty;
+        private SaveLoadStatus _lastLoadStatus = SaveLoadStatus.None;
+
+        private bool _isSaving = false;
+        private bool _pendingSaveRequested = false;
+
+        // NOT: Canlıya (Production) alırken bu key'leri güvenli anahtar deposundan yüklemek önerilir (B15).
         private const string ENCRYPTION_KEY = "MySuperSecretKeyForSaveFile12345";
         private const string ENCRYPTION_IV = "MySuperSecretIV0";
 
@@ -37,77 +54,141 @@ namespace SaveSystem
             }
         }
 
+        private void OnEnable()
+        {
+            if (AuthenticationManager.Instance != null)
+            {
+                AuthenticationManager.Instance.OnAuthenticationStateChanged += HandleAuthStateChanged;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (AuthenticationManager.Instance != null)
+            {
+                AuthenticationManager.Instance.OnAuthenticationStateChanged -= HandleAuthStateChanged;
+            }
+        }
+
         private void InitializeSystem()
         {
             ISerializer serializer = new JsonSerializer();
             ISaveEncryptor encryptor = new AesEncryptor(ENCRYPTION_KEY, ENCRYPTION_IV);
-            
-            // Lokal disk depolama sistemi
+
+            // Atomik yazma, .bak kurtarma ve karantina destekli yerel disk depolama (B04)
             ISaveStorage localStorage = new DiskSaveStorage();
-            
+
             // Cloud (Firebase) senkronizasyon sistemi
-            SaveSystem.Cloud.ICloudSyncService cloudService = new SaveSystem.Cloud.FirebaseRealtimeSyncService();
-            
-            // Decorator: Disk depolamayı bulut depolamayla sarıyoruz
-            ISaveStorage storage = new CloudSyncStorage(
-                localStorage, 
-                cloudService, 
-                () => Authentication.Managers.AuthenticationManager.Instance != null 
-                        ? Authentication.Managers.AuthenticationManager.Instance.PlayerId 
-                        : string.Empty
-            );
-            
+            Cloud.ICloudSyncService cloudService = new Cloud.FirebaseRealtimeSyncService();
+
+            // Decorator: Kullanıcı bazlı yerel dosya ayrımı (PlayerData_{uid}.save), çakışma çözümü ve retry kuyruğu (B02)
+            _cloudSyncStorage = new CloudSyncStorage(localStorage, cloudService, GetActiveUserId);
+
             _timeProvider = new WorldTimeApiProvider();
-            
-            _saveSystem = new DefaultSaveSystem(serializer, encryptor, storage);
+            _defaultSaveSystem = new DefaultSaveSystem(serializer, encryptor, _cloudSyncStorage);
+            _saveSystem = _defaultSaveSystem;
         }
 
         private async void Start()
         {
+            if (AuthenticationManager.Instance != null)
+            {
+                AuthenticationManager.Instance.OnAuthenticationStateChanged -= HandleAuthStateChanged;
+                AuthenticationManager.Instance.OnAuthenticationStateChanged += HandleAuthStateChanged;
+            }
+
             await LoadGameAsync();
+        }
+
+        private void HandleAuthStateChanged(AuthenticationState newState)
+        {
+            if (newState == AuthenticationState.SignedOut)
+            {
+                // Hesap çıkışında önceki kullanıcının RAM verisini temizle (A -> B geçişinde veri karışmasını önle)
+                _isLoaded = false;
+                _hasUnresolvedCloudError = false;
+                _loadedUserId = string.Empty;
+                _lastLoadStatus = SaveLoadStatus.None;
+                CurrentPlayerData = new PlayerData();
+                Debug.Log("[SaveManager] Oturum kapatıldı, bellek içi oyuncu verisi sıfırlandı.");
+            }
+        }
+
+        public string GetCurrentLocalSaveName()
+        {
+            return SaveKeyHelper.GetScopedLocalSaveName(nameof(PlayerData), GetActiveUserId());
         }
 
         public async Task LoadGameAsync()
         {
-            Debug.Log("[SaveManager] Oyun yükleniyor...");
+            string activeUserId = GetActiveUserId();
+            Debug.Log($"[SaveManager] Oyun yükleniyor... (uid={(string.IsNullOrEmpty(activeUserId) ? "local" : activeUserId)})");
+
+            // Yükleme süresince eşzamanlı kaydetmeyi engelle
+            _isLoaded = false;
+            _hasUnresolvedCloudError = false;
+
+            PlayerData loadedData = null;
             try
             {
                 if (_saveSystem != null)
                 {
-                    PlayerData loadedData = await _saveSystem.LoadAsync<PlayerData>();
-                    if (loadedData != null)
-                    {
-                        CurrentPlayerData = loadedData;
-                    }
+                    loadedData = await _saveSystem.LoadAsync<PlayerData>(nameof(PlayerData));
+                    _lastLoadStatus = _defaultSaveSystem != null ? _defaultSaveSystem.LastLoadStatus : SaveLoadStatus.Success;
                 }
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
-                Debug.LogWarning($"[SaveManager] Yükleme sırasında hata veya dosya bulunamadı: {ex.Message}");
+                Debug.LogWarning($"[SaveManager] Yükleme sırasında hata: {ex.Message}");
+                _lastLoadStatus = SaveLoadStatus.CorruptedQuarantined;
             }
 
-            if (CurrentPlayerData == null)
+            // Yeni cihazda yerel kayıt yokken bulut ağı hata verdiyse boş veriyle üzerine yazmaya izin verme (B01/B02)
+            if (_lastLoadStatus == SaveLoadStatus.CloudErrorNoLocalData)
             {
-                CurrentPlayerData = new PlayerData();
+                CurrentPlayerData = new PlayerData { OwnerPlayerId = activeUserId };
+                _loadedUserId = activeUserId;
+                _hasUnresolvedCloudError = true;
+                _isLoaded = false;
+                Debug.LogWarning("[SaveManager] Bulut bağlantısı kurulamadı ve yerel kayıt bulunamadı. Mevcut bulut verisini korumak için otomatik kayıt geçici olarak kilitlendi.");
+                return;
             }
 
+            CurrentPlayerData = loadedData ?? new PlayerData();
+
+            if (!string.IsNullOrEmpty(activeUserId) && string.IsNullOrEmpty(CurrentPlayerData.OwnerPlayerId))
+            {
+                CurrentPlayerData.OwnerPlayerId = activeUserId;
+            }
+
+            _loadedUserId = activeUserId;
             _isLoaded = true;
-            Debug.Log($"[SaveManager] Yükleme Başarılı! Currency: {CurrentPlayerData.Currency}");
-            
-            if (CurrentPlayerData.LastExitTime != System.DateTime.MinValue)
+
+            Debug.Log($"[SaveManager] Yükleme tamamlandı (Durum: {_lastLoadStatus}, Rev: {CurrentPlayerData.Revision}, Currency: {CurrentPlayerData.Currency})");
+
+            if (CurrentPlayerData.LastExitTime != DateTime.MinValue)
             {
-                Debug.Log($"[SaveManager] Son çıkış zamanı: {CurrentPlayerData.LastExitTime}");
+                Debug.Log($"[SaveManager] Son çıkış zamanı: {CurrentPlayerData.LastExitTime:u}");
+            }
+
+            // Kuyrukta bekleyen başarısız bulut yüklemeleri varsa çevrimiçiyken gönder
+            if (PendingCloudUploadCount > 0 && Application.internetReachability != NetworkReachability.NotReachable)
+            {
+                _ = FlushPendingCloudSyncAsync();
             }
         }
 
-        private bool _isSaving = false;
-        private bool _pendingSaveRequested = false;
-
         public async Task SaveGameAsync()
         {
-            if (!_isLoaded || CurrentPlayerData == null || _saveSystem == null)
+            if (!_isLoaded || _hasUnresolvedCloudError || CurrentPlayerData == null || _saveSystem == null)
             {
-                Debug.LogWarning("[SaveManager] Veriler henüz yüklenmediği için kayıt işlemi atlandı.");
+                Debug.LogWarning("[SaveManager] Veriler hazır olmadığı veya bulut yükleme hatası aktif olduğu için kayıt işlemi atlandı.");
+                return;
+            }
+
+            string activeUserId = GetActiveUserId();
+            if (!ValidateAccountOwnershipForSave(activeUserId))
+            {
                 return;
             }
 
@@ -124,31 +205,54 @@ namespace SaveSystem
                 {
                     _pendingSaveRequested = false;
 
-                    // Kapanışta ağ gecikmesi yüzünden veri kaybı yaşamamak için önce yerel UTC ile hemen diske yaz.
-                    CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
+                    activeUserId = GetActiveUserId();
+                    if (!ValidateAccountOwnershipForSave(activeUserId))
+                    {
+                        break;
+                    }
 
+                    DateTime timestampUtc = DateTime.UtcNow;
+
+                    // Zaman API'si yalnızca yardımcı zaman damgası olarak (1.5 sn timeout ile) sorgulanır (B03/B15)
                     if (_timeProvider != null && Application.internetReachability != NetworkReachability.NotReachable)
                     {
                         try
                         {
-                            Task<System.DateTime> timeTask = _timeProvider.GetCurrentUtcTimeAsync();
+                            Task<DateTime> timeTask = _timeProvider.GetCurrentUtcTimeAsync();
                             Task completed = await Task.WhenAny(timeTask, Task.Delay(1500));
                             if (completed == timeTask && !timeTask.IsFaulted && !timeTask.IsCanceled)
                             {
-                                CurrentPlayerData.LastExitTime = await timeTask;
+                                DateTime apiTime = await timeTask;
+                                timestampUtc = apiTime.Kind == DateTimeKind.Utc ? apiTime : apiTime.ToUniversalTime();
                             }
                         }
-                        catch (System.Exception ex)
+                        catch (Exception ex)
                         {
                             Debug.LogWarning($"[SaveManager] Zaman sağlayıcısından saat alınamadı, yerel UTC kullanılıyor: {ex.Message}");
                         }
                     }
 
-                    bool success = await _saveSystem.SaveAsync(CurrentPlayerData);
+                    CurrentPlayerData.OwnerPlayerId = _loadedUserId;
+                    CurrentPlayerData.Revision++;
+                    CurrentPlayerData.LastExitTime = timestampUtc;
+                    CurrentPlayerData.LastModifiedUtc = timestampUtc;
+                    CurrentPlayerData.PendingCloudSync = !string.IsNullOrEmpty(_loadedUserId);
+
+                    bool success = await _saveSystem.SaveAsync(CurrentPlayerData, nameof(PlayerData));
                     if (success)
-                        Debug.Log("[SaveManager] Kayıt Başarılı!");
+                    {
+                        if (!string.IsNullOrEmpty(_loadedUserId) && PendingCloudUploadCount == 0)
+                        {
+                            CurrentPlayerData.LastSyncedUtc = DateTime.UtcNow;
+                            CurrentPlayerData.PendingCloudSync = false;
+                        }
+
+                        Debug.Log($"[SaveManager] Kayıt Başarılı! (Rev: {CurrentPlayerData.Revision}, PendingCloud: {PendingCloudUploadCount})");
+                    }
                     else
+                    {
                         Debug.LogError("[SaveManager] Kayıt Başarısız!");
+                    }
                 }
                 while (_pendingSaveRequested);
             }
@@ -158,15 +262,61 @@ namespace SaveSystem
             }
         }
 
-        private async void OnApplicationQuit()
+        public async Task<int> FlushPendingCloudSyncAsync()
         {
-            // Uygulama kapanırken ağ beklemeden senkron yerel kayıt garantisi
-            if (_isLoaded && CurrentPlayerData != null && _saveSystem != null)
+            if (_cloudSyncStorage == null) return 0;
+
+            int flushed = await _cloudSyncStorage.FlushPendingUploadsAsync();
+            if (flushed > 0 && CurrentPlayerData != null && PendingCloudUploadCount == 0)
             {
-                CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
-                _saveSystem.Save(CurrentPlayerData);
+                CurrentPlayerData.LastSyncedUtc = DateTime.UtcNow;
+                CurrentPlayerData.PendingCloudSync = false;
             }
-            await SaveGameAsync();
+
+            return flushed;
+        }
+
+        private bool ValidateAccountOwnershipForSave(string activeUserId)
+        {
+            if (!string.Equals(activeUserId, _loadedUserId, StringComparison.Ordinal))
+            {
+                Debug.LogError($"[SaveManager] Hesap uyuşmazlığı nedeniyle kayıt iptal edildi! Yüklenen hesap='{_loadedUserId}', aktif hesap='{activeUserId}'. Önce LoadGameAsync çağrılmalıdır.");
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(activeUserId) &&
+                !string.IsNullOrEmpty(CurrentPlayerData.OwnerPlayerId) &&
+                !string.Equals(CurrentPlayerData.OwnerPlayerId, activeUserId, StringComparison.Ordinal))
+            {
+                Debug.LogError($"[SaveManager] Veri sahibi uyuşmazlığı nedeniyle kayıt iptal edildi! Veri sahibi='{CurrentPlayerData.OwnerPlayerId}', aktif hesap='{activeUserId}'.");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static string GetActiveUserId()
+        {
+            return AuthenticationManager.Instance != null
+                ? (AuthenticationManager.Instance.PlayerId ?? string.Empty)
+                : string.Empty;
+        }
+
+        private void OnApplicationQuit()
+        {
+            // Uygulama kapanırken ağ beklemeden senkron atomik yerel kayıt garantisi (B03/B04).
+            // CloudSyncStorage.Write yerel dosyayı atomik yazar ve buluta arka planda yüklemeyi tetikler.
+            string activeUserId = GetActiveUserId();
+            if (_isLoaded && !_hasUnresolvedCloudError && CurrentPlayerData != null && _saveSystem != null && ValidateAccountOwnershipForSave(activeUserId))
+            {
+                DateTime nowUtc = DateTime.UtcNow;
+                CurrentPlayerData.OwnerPlayerId = _loadedUserId;
+                CurrentPlayerData.Revision++;
+                CurrentPlayerData.LastExitTime = nowUtc;
+                CurrentPlayerData.LastModifiedUtc = nowUtc;
+                CurrentPlayerData.PendingCloudSync = !string.IsNullOrEmpty(_loadedUserId);
+                _saveSystem.Save(CurrentPlayerData, nameof(PlayerData));
+            }
         }
 
         private async void OnApplicationPause(bool pauseStatus)
@@ -174,6 +324,10 @@ namespace SaveSystem
             if (pauseStatus)
             {
                 await SaveGameAsync();
+            }
+            else if (PendingCloudUploadCount > 0 && Application.internetReachability != NetworkReachability.NotReachable)
+            {
+                await FlushPendingCloudSyncAsync();
             }
         }
     }
