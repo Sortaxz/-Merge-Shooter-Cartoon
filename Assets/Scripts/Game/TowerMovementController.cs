@@ -363,6 +363,7 @@ namespace Game
                         targetTower.MovementController.SetCurrentSlot(origin, animate: true);
                         SetCurrentSlot(target, animate: true);
                         OnPlacedOnSlot?.Invoke(tower, target);
+                        GameManager.Instance?.NotifyBoardSlotsChanged();
                         return;
                     }
                 }
@@ -373,6 +374,7 @@ namespace Game
             {
                 SetCurrentSlot(targetSlot, animate: true);
                 OnPlacedOnSlot?.Invoke(tower, targetSlot);
+                GameManager.Instance?.NotifyBoardSlotsChanged();
                 Debug.Log($"[{nameof(TowerMovementController)}] Kule yeni slota taşındı: {targetSlot.name}");
                 return;
             }

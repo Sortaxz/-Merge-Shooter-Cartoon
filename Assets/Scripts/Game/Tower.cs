@@ -41,6 +41,13 @@ namespace Game
         public bool IsMaxShieldLevel => ShieldLevel >= MaxShieldLevel;
         public bool CanUpgradeShield => healthController != null && healthController.CanUpgradeShield;
 
+        // Upgrade Seviyesi Özellikleri
+        public int UpgradeLevel => upgradeController != null ? upgradeController.CurrentUpgradeLevel : 1;
+        public int MaxUpgradeLevel => upgradeController != null ? upgradeController.MaxUpgradeLevel : (data != null ? data.MaxUpgradeLevel : 5);
+        public bool IsMaxUpgradeLevel => upgradeController != null ? upgradeController.IsMaxLevel : UpgradeLevel >= MaxUpgradeLevel;
+        public bool CanUpgrade => upgradeController != null && upgradeController.CanUpgrade();
+        public int NextUpgradeCost => upgradeController != null ? upgradeController.GetNextUpgradeCost() : 0;
+
         // Seçim (Selection) Durumu
         public static Tower SelectedTower { get; private set; }
         public static event System.Action<Tower> OnTowerSelected;
@@ -163,6 +170,14 @@ namespace Game
         }
 
         /// <summary>
+        /// Alt kontrolcüleri veya UI objelerini oluşturmadan yalnızca veri referansını atar (Editör/Prefab senkronizasyonu için).
+        /// </summary>
+        public void SetDataTemplate(TowerData towerData)
+        {
+            data = towerData;
+        }
+
+        /// <summary>
         /// Kule oluşturulduğunda veri atamasını yapar ve tüm alt kontrolcüleri başlatır.
         /// </summary>
         public void Initialize(TowerData towerData)
@@ -279,6 +294,7 @@ namespace Game
             }
 
             gameObject.SetActive(false);
+            GameManager.Instance?.NotifyBoardSlotsChanged();
         }
 
         private void HandleMerge(Tower source, Tower target)

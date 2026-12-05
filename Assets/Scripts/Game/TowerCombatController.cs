@@ -28,6 +28,8 @@ namespace Game
         [SerializeField] private bool onlyFireInActiveSlot = true;
         [Tooltip("Işının sadece menzilde hedef varken mi yoksa savaş slotundayken sürekli mi akacağını belirler.")]
         [SerializeField] private bool requireTargetInRange = false;
+        [Tooltip("TowerData.AttackRange değerini UI piksel menziline çeviren ölçek çarpanı.")]
+        [SerializeField] private float attackRangeToPixelScale = 330f;
 
         [Header("Hedefleme Katmanı & Ayarları")]
         [Tooltip("Düşmanların tespit edileceği fiziksel katman (LayerMask).")]
@@ -84,6 +86,17 @@ namespace Game
         public int CurrentAmmo => _currentAmmo;
         public bool IsReloading => _isReloading;
         public float AttackRange => tower != null && tower.Data != null ? tower.Data.AttackRange : 3f;
+        public float EffectiveBeamRangePixels
+        {
+            get
+            {
+                float baseBeam = beamEffect != null ? beamEffect.DefaultBeamLength : 1100f;
+                if (tower == null || tower.Data == null || tower.Data.AttackRange <= 0f)
+                    return baseBeam;
+
+                return Mathf.Clamp(tower.Data.AttackRange * attackRangeToPixelScale, 800f, 2200f);
+            }
+        }
         public float FireRate => tower != null && tower.Data != null ? Mathf.Max(0.01f, tower.Data.FireRate) : 1f;
         public int MagazineCapacity => tower != null && tower.Data != null ? Mathf.Max(1, tower.Data.MagazineCapacity) : 10;
         public float ReloadDuration => tower != null && tower.Data != null ? Mathf.Max(0.1f, tower.Data.ReloadDuration) : 1.5f;
@@ -250,7 +263,25 @@ namespace Game
         public void Initialize(Tower parentTower)
         {
             tower = parentTower;
+            SyncBeamRangeWithAttackRange();
             InitializeAmmo();
+        }
+
+        /// <summary>
+        /// Kule upgrade edildikten sonra menzil ve şarjör değerlerini anında yeniler.
+        /// </summary>
+        public void RefreshStatsAfterUpgrade()
+        {
+            SyncBeamRangeWithAttackRange();
+            InitializeAmmo();
+        }
+
+        private void SyncBeamRangeWithAttackRange()
+        {
+            if (beamEffect != null && tower != null && tower.Data != null && tower.Data.AttackRange > 0f)
+            {
+                beamEffect.SetBeamLength(EffectiveBeamRangePixels);
+            }
         }
 
         /// <summary>
@@ -331,7 +362,7 @@ namespace Game
             if (enemy.HealthController != null && enemy.HealthController.IsDead) return false;
 
             int laneIndex = GetTowerLaneIndex();
-            float maxBeamRange = beamEffect != null ? beamEffect.DefaultBeamLength : 1200f;
+            float maxBeamRange = EffectiveBeamRangePixels;
 
             // 1. Koridor kontrolü: Kule aktif slottaysa sadece kendi koridorundaki düşmanları vurabilir
             if (laneIndex >= 0 && enemy.LaneIndex >= 0)

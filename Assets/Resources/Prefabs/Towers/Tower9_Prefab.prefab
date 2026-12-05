@@ -144,36 +144,48 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Game.Tower
   data:
-    id: 
-    entityName: 
-    maxHealth: 0
-    currentHealth: 0
-    tier: 1
-    icon: {fileID: 0}
-    armor: 0
+    id: tower_09
+    entityName: Tower Lv.9 (Inferno)
+    maxHealth: 1350
+    currentHealth: 1350
+    tier: 9
+    icon: {fileID: 21300000, guid: b2db143d4ecfe46cfbade76799d59a7d, type: 3}
+    armor: 48
     shieldLevel: 0
     maxShieldLevel: 5
     shieldHealthBonus: 40
-    damage: 0
-    attackRange: 0
-    fireRate: 1
-    missChance: 0
-    magazineCapacity: 10
-    reloadDuration: 1.5
-    projectilePrefab: {fileID: 0}
-    projectileSpeed: 10
-    knockbackDistance: 50
-    stunDuration: 0
+    damage: 840
+    attackRange: 6
+    fireRate: 3
+    missChance: 1
+    magazineCapacity: 35
+    reloadDuration: 1
+    projectilePrefab: {fileID: 1000000000000000, guid: 8f029314eb2546208a38b1d989cb2184, type: 3}
+    projectileSpeed: 2000
+    knockbackDistance: 165
+    stunDuration: 1.3
     slowFactor: 1
     slowDuration: 0
-    areaRadius: 0
-    pierceCount: 0
+    areaRadius: 90
+    pierceCount: 2
     bulletSprite: {fileID: 0}
     bulletColor: {r: 1, g: 1, b: 1, a: 1}
-    selectionOutlineColor: {r: 0.22, g: 0.95, b: 0.75, a: 1}
+    selectionOutlineColor: {r: 0.25, g: 1, b: 0.55, a: 1}
     outlineOpacity: 0.9
-    outlineWidth: 0.03
+    outlineWidth: 0.04
     upgradeData: {fileID: 0}
+    towerPrefab: {fileID: 8081770302068211265}
+    buyCurrency: 8500
+    unlockLevel: 9
+    unlockWave: 4
+    buyPoolWeight: 0.18
+    maxUpgradeLevel: 6
+    baseUpgradeCurrency: 2400
+    upgradeCostMultiplier: 1.6
+    damageMultiplier: 1.24
+    attackSpeedMultiplier: 1.12
+    rangeMultiplier: 1.07
+    healthMultiplier: 1.2
   healthController: {fileID: 5343165165607962780}
   combatController: {fileID: 5327836748960886721}
   movementController: {fileID: 3626389998157763030}
@@ -210,6 +222,7 @@ MonoBehaviour:
   showRangeGizmo: 0
   onlyFireInActiveSlot: 0
   requireTargetInRange: 0
+  attackRangeToPixelScale: 330
   enemyLayer:
     serializedVersion: 2
     m_Bits: 4294967295

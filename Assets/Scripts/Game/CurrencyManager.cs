@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Game.Data;
 using SaveSystem;
 using SaveSystem.Models;
 
@@ -11,7 +12,11 @@ namespace Game
     /// </summary>
     public class CurrencyManager : MonoBehaviour
     {
-        public static CurrencyManager Instance { get; private set; }
+        public static CurrencyManager Instance { get; set; }
+
+        [Header("Ekonomi Konfigürasyonu")]
+        [Tooltip("Oyunun merkezi ekonomi ayarlarını barındıran EconomySettings ScriptableObject. Boş bırakılırsa Resources altından yüklenir.")]
+        [SerializeField] private EconomySettingsSO economySettings;
 
         [Header("Başlangıç / Test Değerleri")]
         [Tooltip("Save dosyası yoksa veya editör testlerinde kullanılacak varsayılan altın miktarı.")]
@@ -38,6 +43,19 @@ namespace Game
         public int CurrentGold => currentGold;
         public int CurrentGems => currentGems;
 
+        public EconomySettingsSO EconomySettings
+        {
+            get
+            {
+                if (economySettings == null)
+                {
+                    economySettings = EconomySettingsSO.LoadDefault();
+                }
+                return economySettings;
+            }
+            set => economySettings = value;
+        }
+
         private void Awake()
         {
             if (Instance != null && Instance != this)
@@ -56,6 +74,14 @@ namespace Game
             NotifyCurrencies();
         }
 
+        private void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
         /// <summary>
         /// SaveManager üzerinden veya yerel kayıttan para birimlerini yükler.
         /// </summary>
@@ -68,9 +94,12 @@ namespace Game
             }
             else
             {
-                // Fallback / Yerel PlayerPrefs
-                currentGold = PlayerPrefs.GetInt("Player_Gold", initialGold);
-                currentGems = PlayerPrefs.GetInt("Player_Gems", initialGems);
+                // Fallback / Yerel PlayerPrefs (EconomySettings varsa başlangıç değerini oradan al)
+                EconomySettingsSO settings = EconomySettings;
+                int defaultGold = settings != null ? settings.StartingGold : initialGold;
+                int defaultGems = settings != null ? settings.StartingGems : initialGems;
+                currentGold = Mathf.Max(0, PlayerPrefs.GetInt("Player_Gold", defaultGold));
+                currentGems = Mathf.Max(0, PlayerPrefs.GetInt("Player_Gems", defaultGems));
             }
         }
 
@@ -115,11 +144,12 @@ namespace Game
         /// </summary>
         public bool HasEnoughGold(int amount)
         {
-            return currentGold >= amount;
+            return amount <= 0 || currentGold >= amount;
         }
 
         /// <summary>
         /// Kasadan altın harcar. Yetersiz bakiye durumunda işlem yapmaz ve false döner.
+        /// Bakiyenin asla eksiye düşmemesini garanti eder.
         /// </summary>
         public bool SpendGold(int amount, bool saveImmediately = true)
         {
@@ -131,7 +161,7 @@ namespace Game
                 return false;
             }
 
-            currentGold -= amount;
+            currentGold = Mathf.Max(0, currentGold - amount);
             Debug.Log($"[{nameof(CurrencyManager)}] -{amount} Altın harcandı! Kalan Altın: {currentGold}");
 
             SyncToSaveSystem(saveImmediately);

@@ -17,13 +17,17 @@ MonoBehaviour:
     entityName: Shadow Stalker
     maxHealth: 310
     currentHealth: 310
+    tier: 6
+    isBoss: 0
     armor: 5
-    blockChance: 20.0
-    moveSpeed: 3.0
+    blockChance: 20
+    moveSpeed: 3
     damage: 48
     attackRange: 2.8
     fireRate: 1.4
     magazineCapacity: 6
     reloadDuration: 1.8
-    goldReward: 95
+    goldReward: 110
     scoreReward: 480
+    gemDropChance: 7
+    gemReward: 1

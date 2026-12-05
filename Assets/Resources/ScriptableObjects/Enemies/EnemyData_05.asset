@@ -17,13 +17,17 @@ MonoBehaviour:
     entityName: Troll Brute
     maxHealth: 360
     currentHealth: 360
+    tier: 5
+    isBoss: 1
     armor: 10
-    blockChance: 5.0
+    blockChance: 5
     moveSpeed: 1.4
     damage: 32
     attackRange: 2.5
     fireRate: 0.7
     magazineCapacity: 5
     reloadDuration: 2.5
-    goldReward: 65
+    goldReward: 80
     scoreReward: 320
+    gemDropChance: 20
+    gemReward: 1

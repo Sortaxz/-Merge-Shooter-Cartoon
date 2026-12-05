@@ -38,11 +38,13 @@ namespace Game
 
         private Coroutine _flashCoroutine;
         private Coroutine _selectionFadeCoroutine;
+        private Coroutine _upgradePunchCoroutine;
         private CanvasGroup _selectionCanvasGroup;
         private Image _selectionImage;
         private Material _selectionMaterialInstance;
         private Color _originalColor = Color.white;
         private GameObject _healthBarRoot;
+        private TMPro.TextMeshProUGUI _upgradeLevelBadgeText;
 
         #region Properties
         public Tower Tower => tower;
@@ -93,6 +95,12 @@ namespace Game
                 StopCoroutine(_selectionFadeCoroutine);
                 _selectionFadeCoroutine = null;
             }
+            if (_upgradePunchCoroutine != null)
+            {
+                StopCoroutine(_upgradePunchCoroutine);
+                _upgradePunchCoroutine = null;
+                transform.localScale = Vector3.one;
+            }
             if (towerImage != null)
             {
                 towerImage.color = _originalColor;
@@ -117,6 +125,7 @@ namespace Game
             float currentHp = tower != null && tower.Data != null ? tower.Data.CurrentHealth : 100f;
             float maxHp = tower != null && tower.Data != null ? tower.Data.MaxHealth : 100f;
             UpdateHealthBar(currentHp, maxHp);
+            UpdateUpgradeBadge(tower != null ? tower.UpgradeLevel : 1);
         }
 
         private void RegisterEvents()
@@ -230,6 +239,56 @@ namespace Game
                     hpText.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
                 }
             }
+
+            EnsureUpgradeLevelBadge();
+        }
+
+        private void EnsureUpgradeLevelBadge()
+        {
+            if (_healthBarRoot == null || _upgradeLevelBadgeText != null) return;
+
+            Transform existing = transform.Find("UpgradeLevelBadge");
+            if (existing != null)
+            {
+                _upgradeLevelBadgeText = existing.GetComponent<TMPro.TextMeshProUGUI>();
+                return;
+            }
+
+            GameObject badgeObj = new GameObject("UpgradeLevelBadge", typeof(RectTransform), typeof(CanvasRenderer));
+            badgeObj.transform.SetParent(transform, false);
+
+            RectTransform rt = badgeObj.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = healthBarOffset + new Vector2(0f, 18f);
+            rt.sizeDelta = new Vector2(110f, 20f);
+
+            TMPro.TextMeshProUGUI tmp = badgeObj.AddComponent<TMPro.TextMeshProUGUI>();
+            tmp.alignment = TMPro.TextAlignmentOptions.Center;
+            tmp.fontSize = 14f;
+            tmp.fontStyle = TMPro.FontStyles.Bold;
+            tmp.color = new Color(1f, 0.88f, 0.3f, 1f);
+            tmp.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            tmp.raycastTarget = false;
+
+            _upgradeLevelBadgeText = tmp;
+            UpdateUpgradeBadge(tower != null ? tower.UpgradeLevel : 1);
+        }
+
+        public void UpdateUpgradeBadge(int upgradeLevel)
+        {
+            if (_upgradeLevelBadgeText == null) return;
+
+            bool isMax = tower != null && tower.IsMaxUpgradeLevel;
+            if (upgradeLevel <= 1 && !isMax)
+            {
+                _upgradeLevelBadgeText.text = string.Empty;
+                return;
+            }
+
+            _upgradeLevelBadgeText.text = isMax ? $"MAX (Lv.{upgradeLevel})" : $"Lv.{upgradeLevel}";
+            _upgradeLevelBadgeText.color = isMax ? new Color(1f, 0.85f, 0.2f, 1f) : new Color(0.45f, 0.95f, 1f, 1f);
         }
 
         private void HandleHealthChanged(float current, float max)
@@ -259,6 +318,101 @@ namespace Game
             {
                 hpText.text = $"{Mathf.CeilToInt(Mathf.Max(0f, current))}";
             }
+        }
+
+        /// <summary>
+        /// Kule upgrade edildiğinde can barını ve seçim çerçevesini yeniler, kısa görsel büyüme efekti oynatır.
+        /// </summary>
+        public void RefreshAfterUpgrade(int newUpgradeLevel)
+        {
+            if (tower != null && tower.Data != null)
+            {
+                UpdateHealthBar(tower.Data.CurrentHealth, tower.Data.MaxHealth);
+            }
+
+            UpdateUpgradeBadge(newUpgradeLevel);
+            UpdateSelectionAppearance();
+
+            if (gameObject.activeInHierarchy)
+            {
+                if (_upgradePunchCoroutine != null)
+                {
+                    StopCoroutine(_upgradePunchCoroutine);
+                }
+                _upgradePunchCoroutine = StartCoroutine(UpgradePunchCoroutine());
+                StartCoroutine(SpawnUpgradeStatFeedbackCoroutine(newUpgradeLevel));
+            }
+        }
+
+        private IEnumerator SpawnUpgradeStatFeedbackCoroutine(int newLevel)
+        {
+            GameObject fbObj = new GameObject("UpgradeFeedback", typeof(RectTransform), typeof(CanvasRenderer));
+            fbObj.transform.SetParent(transform, false);
+            fbObj.transform.SetAsLastSibling();
+
+            RectTransform rt = fbObj.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(180f, 36f);
+            Vector2 startPos = healthBarOffset + new Vector2(0f, 34f);
+            Vector2 endPos = startPos + new Vector2(0f, 38f);
+            rt.anchoredPosition = startPos;
+
+            TMPro.TextMeshProUGUI tmp = fbObj.AddComponent<TMPro.TextMeshProUGUI>();
+            tmp.text = $"Lv.{newLevel}  +DMG +SPD +HP";
+            tmp.fontSize = 15f;
+            tmp.fontStyle = TMPro.FontStyles.Bold;
+            tmp.alignment = TMPro.TextAlignmentOptions.Center;
+            tmp.color = new Color(0.4f, 1f, 0.55f, 1f);
+            tmp.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            tmp.raycastTarget = false;
+
+            float duration = 0.9f;
+            float elapsed = 0f;
+            Color c = tmp.color;
+
+            while (elapsed < duration)
+            {
+                if (fbObj == null) yield break;
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                rt.anchoredPosition = Vector2.Lerp(startPos, endPos, 1f - Mathf.Pow(1f - t, 2f));
+                if (t > 0.55f)
+                {
+                    c.a = Mathf.Clamp01(1f - ((t - 0.55f) / 0.45f));
+                    tmp.color = c;
+                }
+                yield return null;
+            }
+
+            if (fbObj != null)
+            {
+                Destroy(fbObj);
+            }
+        }
+
+        private IEnumerator UpgradePunchCoroutine()
+        {
+            Vector3 baseScale = Vector3.one;
+            Vector3 peakScale = Vector3.one * 1.14f;
+            float halfDur = 0.09f;
+            float elapsed = 0f;
+
+            while (elapsed < halfDur)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                transform.localScale = Vector3.Lerp(baseScale, peakScale, Mathf.Clamp01(elapsed / halfDur));
+                yield return null;
+            }
+
+            elapsed = 0f;
+            while (elapsed < halfDur)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                transform.localScale = Vector3.Lerp(peakScale, baseScale, Mathf.Clamp01(elapsed / halfDur));
+                yield return null;
+            }
+
+            transform.localScale = baseScale;
+            _upgradePunchCoroutine = null;
         }
 
         private void PlayDamageFlash()

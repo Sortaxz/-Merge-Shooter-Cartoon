@@ -246,6 +246,16 @@ namespace Game.Editor
             EditorUtility.SetDirty(timerController);
         }
 
+        private static void ApplyReadableOutline(TextMeshProUGUI tmp, float width, Color32 color)
+        {
+            if (tmp == null) return;
+
+            Shadow shadow = tmp.GetComponent<Shadow>();
+            if (shadow == null) shadow = tmp.gameObject.AddComponent<Shadow>();
+            shadow.effectColor = color;
+            shadow.effectDistance = new Vector2(1.5f, -1.5f);
+        }
+
         private static DefeatPopupController SetupDefeatPopup(GameObject parent, Sprite boxSprite, Sprite darkOverlaySprite, Sprite redBtn, Sprite yellowBtn)
         {
             Transform existing = parent.transform.Find("DefeatPopup");
@@ -277,62 +287,68 @@ namespace Game.Editor
             RectTransform cardRt = cardObj.GetComponent<RectTransform>();
             cardRt.anchorMin = new Vector2(0.5f, 0.5f);
             cardRt.anchorMax = new Vector2(0.5f, 0.5f);
-            cardRt.sizeDelta = new Vector2(650f, 750f);
+            cardRt.sizeDelta = new Vector2(660f, 760f);
             cardRt.anchoredPosition = Vector2.zero;
             Image cardImg = cardObj.GetComponent<Image>();
             if (boxSprite != null) cardImg.sprite = boxSprite;
             cardImg.type = Image.Type.Sliced;
             cardImg.color = new Color(1f, 0.95f, 0.95f, 1f);
 
-            // Başlık: "SAVUNMA ÇÖKTÜ!"
+            // Başlık: "SAVUNMA ÇÖKTÜ!" (Mavi kurdelenin içinde)
             Transform titleChild = cardObj.transform.Find("TitleText");
             GameObject titleObj = titleChild != null ? titleChild.gameObject : new GameObject("TitleText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             titleObj.transform.SetParent(cardObj.transform, false);
             RectTransform titleRt = titleObj.GetComponent<RectTransform>();
-            titleRt.anchoredPosition = new Vector2(0f, 260f);
-            titleRt.sizeDelta = new Vector2(580f, 80f);
+            titleRt.anchoredPosition = new Vector2(0f, 232f);
+            titleRt.sizeDelta = new Vector2(320f, 52f);
             TextMeshProUGUI titleTmp = titleObj.GetComponent<TextMeshProUGUI>();
             titleTmp.text = "SAVUNMA ÇÖKTÜ!";
-            titleTmp.fontSize = 36f;
+            titleTmp.fontSize = 22f;
+            titleTmp.enableAutoSizing = true;
+            titleTmp.fontSizeMin = 16f;
+            titleTmp.fontSizeMax = 24f;
             titleTmp.fontStyle = FontStyles.Bold;
             titleTmp.alignment = TextAlignmentOptions.Center;
-            titleTmp.color = new Color(0.95f, 0.2f, 0.2f, 1f);
+            titleTmp.color = Color.white;
+            ApplyReadableOutline(titleTmp, 0.22f, new Color32(15, 25, 60, 255));
 
             // Yenilgi Sebebi: "Tüm koridorlar yok edildi!"
             Transform reasonChild = cardObj.transform.Find("ReasonText");
             GameObject reasonObj = reasonChild != null ? reasonChild.gameObject : new GameObject("ReasonText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             reasonObj.transform.SetParent(cardObj.transform, false);
             RectTransform reasonRt = reasonObj.GetComponent<RectTransform>();
-            reasonRt.anchoredPosition = new Vector2(0f, 180f);
-            reasonRt.sizeDelta = new Vector2(540f, 70f);
+            reasonRt.anchoredPosition = new Vector2(0f, 155f);
+            reasonRt.sizeDelta = new Vector2(500f, 70f);
             TextMeshProUGUI reasonTmp = reasonObj.GetComponent<TextMeshProUGUI>();
             reasonTmp.text = "Tüm aktif koridorlar düşmanlar tarafından yok edildi!";
-            reasonTmp.fontSize = 20f;
+            reasonTmp.fontSize = 21f;
+            reasonTmp.fontStyle = FontStyles.Bold;
+            reasonTmp.textWrappingMode = TextWrappingModes.Normal;
             reasonTmp.alignment = TextAlignmentOptions.Center;
-            reasonTmp.color = new Color(0.8f, 0.8f, 0.8f, 1f);
+            reasonTmp.color = new Color(0.55f, 0.12f, 0.12f, 1f);
 
             // İstatistikler Alanı
             Transform statsChild = cardObj.transform.Find("StatsText");
             GameObject statsObj = statsChild != null ? statsChild.gameObject : new GameObject("StatsText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             statsObj.transform.SetParent(cardObj.transform, false);
             RectTransform statsRt = statsObj.GetComponent<RectTransform>();
-            statsRt.anchoredPosition = new Vector2(0f, 30f);
-            statsRt.sizeDelta = new Vector2(500f, 120f);
+            statsRt.anchoredPosition = new Vector2(0f, 50f);
+            statsRt.sizeDelta = new Vector2(500f, 110f);
             TextMeshProUGUI statsTmp = statsObj.GetComponent<TextMeshProUGUI>();
             statsTmp.text = "Öldürülen Düşman: 2 / 4\nSavunulan Süre: 00:42";
-            statsTmp.fontSize = 22f;
+            statsTmp.fontSize = 23f;
             statsTmp.fontStyle = FontStyles.Bold;
             statsTmp.alignment = TextAlignmentOptions.Center;
-            statsTmp.lineSpacing = 15f;
-            statsTmp.color = Color.white;
+            statsTmp.lineSpacing = 14f;
+            statsTmp.color = new Color(0.20f, 0.14f, 0.10f, 1f);
 
             // Buton: "TEKRAR DENE" (Retry)
             Transform retryBtnChild = cardObj.transform.Find("RetryButton");
             GameObject retryBtnObj = retryBtnChild != null ? retryBtnChild.gameObject : new GameObject("RetryButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             retryBtnObj.transform.SetParent(cardObj.transform, false);
             RectTransform retryRt = retryBtnObj.GetComponent<RectTransform>();
-            retryRt.anchoredPosition = new Vector2(0f, -140f);
-            retryRt.sizeDelta = new Vector2(360f, 90f);
+            retryRt.anchoredPosition = new Vector2(0f, -85f);
+            retryRt.sizeDelta = new Vector2(340f, 82f);
             Image retryImg = retryBtnObj.GetComponent<Image>();
             if (redBtn != null) retryImg.sprite = redBtn;
             Button retryBtn = retryBtnObj.GetComponent<Button>();
@@ -351,14 +367,15 @@ namespace Game.Editor
             retryTmp.fontStyle = FontStyles.Bold;
             retryTmp.alignment = TextAlignmentOptions.Center;
             retryTmp.color = Color.white;
+            ApplyReadableOutline(retryTmp, 0.2f, new Color32(40, 20, 10, 255));
 
             // Buton: "MENÜ" (Home)
             Transform homeBtnChild = cardObj.transform.Find("HomeButton");
             GameObject homeBtnObj = homeBtnChild != null ? homeBtnChild.gameObject : new GameObject("HomeButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             homeBtnObj.transform.SetParent(cardObj.transform, false);
             RectTransform homeRt = homeBtnObj.GetComponent<RectTransform>();
-            homeRt.anchoredPosition = new Vector2(0f, -250f);
-            homeRt.sizeDelta = new Vector2(280f, 70f);
+            homeRt.anchoredPosition = new Vector2(0f, -185f);
+            homeRt.sizeDelta = new Vector2(280f, 68f);
             Image homeImg = homeBtnObj.GetComponent<Image>();
             if (yellowBtn != null) homeImg.sprite = yellowBtn;
             Button homeBtn = homeBtnObj.GetComponent<Button>();
@@ -373,10 +390,11 @@ namespace Game.Editor
             homeTxtRt.offsetMax = Vector2.zero;
             TextMeshProUGUI homeTmp = homeTxtObj.GetComponent<TextMeshProUGUI>();
             homeTmp.text = "ANA MENÜ";
-            homeTmp.fontSize = 20f;
+            homeTmp.fontSize = 21f;
             homeTmp.fontStyle = FontStyles.Bold;
             homeTmp.alignment = TextAlignmentOptions.Center;
             homeTmp.color = Color.white;
+            ApplyReadableOutline(homeTmp, 0.2f, new Color32(20, 50, 10, 255));
 
             DefeatPopupController controller = root.GetComponent<DefeatPopupController>();
             if (controller == null)
@@ -421,52 +439,56 @@ namespace Game.Editor
             RectTransform cardRt = cardObj.GetComponent<RectTransform>();
             cardRt.anchorMin = new Vector2(0.5f, 0.5f);
             cardRt.anchorMax = new Vector2(0.5f, 0.5f);
-            cardRt.sizeDelta = new Vector2(680f, 850f);
+            cardRt.sizeDelta = new Vector2(680f, 860f);
             cardRt.anchoredPosition = Vector2.zero;
             Image cardImg = cardObj.GetComponent<Image>();
             if (boxSprite != null) cardImg.sprite = boxSprite;
             cardImg.type = Image.Type.Sliced;
             cardImg.color = new Color(1f, 1f, 0.95f, 1f);
 
-            // Başlık: "SEVİYE 1 TEMİZLENDİ!"
+            // Başlık: "SEVİYE 1 TEMİZLENDİ!" (Mavi kurdelenin içinde)
             Transform titleChild = cardObj.transform.Find("TitleText");
             GameObject titleObj = titleChild != null ? titleChild.gameObject : new GameObject("TitleText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             titleObj.transform.SetParent(cardObj.transform, false);
             RectTransform titleRt = titleObj.GetComponent<RectTransform>();
-            titleRt.anchoredPosition = new Vector2(0f, 320f);
-            titleRt.sizeDelta = new Vector2(600f, 70f);
+            titleRt.anchoredPosition = new Vector2(0f, 262f);
+            titleRt.sizeDelta = new Vector2(330f, 52f);
             TextMeshProUGUI titleTmp = titleObj.GetComponent<TextMeshProUGUI>();
             titleTmp.text = "SEVİYE 1 TEMİZLENDİ!";
-            titleTmp.fontSize = 34f;
+            titleTmp.fontSize = 22f;
+            titleTmp.enableAutoSizing = true;
+            titleTmp.fontSizeMin = 16f;
+            titleTmp.fontSizeMax = 24f;
             titleTmp.fontStyle = FontStyles.Bold;
             titleTmp.alignment = TextAlignmentOptions.Center;
-            titleTmp.color = new Color(1f, 0.88f, 0.25f, 1f);
+            titleTmp.color = new Color(1f, 0.92f, 0.35f, 1f);
+            ApplyReadableOutline(titleTmp, 0.22f, new Color32(15, 25, 60, 255));
 
-            // Rütbe: "KUSURSUZ KOMUTAN!"
+            // Rütbe: "KUSURSUZ KOMUTAN!" (İç krem panelin üstünde)
             Transform rankChild = cardObj.transform.Find("RankTitleText");
             GameObject rankObj = rankChild != null ? rankChild.gameObject : new GameObject("RankTitleText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             rankObj.transform.SetParent(cardObj.transform, false);
             RectTransform rankRt = rankObj.GetComponent<RectTransform>();
-            rankRt.anchoredPosition = new Vector2(0f, 260f);
-            rankRt.sizeDelta = new Vector2(500f, 50f);
+            rankRt.anchoredPosition = new Vector2(0f, 210f);
+            rankRt.sizeDelta = new Vector2(500f, 45f);
             TextMeshProUGUI rankTmp = rankObj.GetComponent<TextMeshProUGUI>();
             rankTmp.text = "KUSURSUZ KOMUTAN!";
             rankTmp.fontSize = 24f;
             rankTmp.fontStyle = FontStyles.Bold;
             rankTmp.alignment = TextAlignmentOptions.Center;
-            rankTmp.color = new Color(0.3f, 0.9f, 1f, 1f);
+            rankTmp.color = new Color(0.10f, 0.38f, 0.72f, 1f);
 
             // Yıldızlar Konteyneri (3 Yıldız)
             Transform starsChild = cardObj.transform.Find("StarsContainer");
             GameObject starsObj = starsChild != null ? starsChild.gameObject : new GameObject("StarsContainer", typeof(RectTransform));
             starsObj.transform.SetParent(cardObj.transform, false);
             RectTransform starsRt = starsObj.GetComponent<RectTransform>();
-            starsRt.anchoredPosition = new Vector2(0f, 160f);
-            starsRt.sizeDelta = new Vector2(360f, 110f);
+            starsRt.anchoredPosition = new Vector2(0f, 130f);
+            starsRt.sizeDelta = new Vector2(340f, 95f);
 
             Image[] starImages = new Image[3];
-            float[] starX = new float[] { -110f, 0f, 110f };
-            float[] starY = new float[] { 0f, 15f, 0f };
+            float[] starX = new float[] { -100f, 0f, 100f };
+            float[] starY = new float[] { 0f, 12f, 0f };
 
             for (int i = 0; i < 3; i++)
             {
@@ -475,7 +497,7 @@ namespace Game.Editor
                 sObj.transform.SetParent(starsObj.transform, false);
                 RectTransform sRt = sObj.GetComponent<RectTransform>();
                 sRt.anchoredPosition = new Vector2(starX[i], starY[i]);
-                sRt.sizeDelta = new Vector2(90f, 90f);
+                sRt.sizeDelta = new Vector2(80f, 80f);
                 Image sImg = sObj.GetComponent<Image>();
                 if (starOn != null) sImg.sprite = starOn;
                 starImages[i] = sImg;
@@ -486,61 +508,63 @@ namespace Game.Editor
             GameObject perfObj = perfChild != null ? perfChild.gameObject : new GameObject("PerformanceText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             perfObj.transform.SetParent(cardObj.transform, false);
             RectTransform perfRt = perfObj.GetComponent<RectTransform>();
-            perfRt.anchoredPosition = new Vector2(0f, 65f);
-            perfRt.sizeDelta = new Vector2(500f, 45f);
+            perfRt.anchoredPosition = new Vector2(0f, 48f);
+            perfRt.sizeDelta = new Vector2(500f, 42f);
             TextMeshProUGUI perfTmp = perfObj.GetComponent<TextMeshProUGUI>();
             perfTmp.text = "Başarı Oranı: %95";
-            perfTmp.fontSize = 22f;
+            perfTmp.fontSize = 23f;
             perfTmp.fontStyle = FontStyles.Bold;
             perfTmp.alignment = TextAlignmentOptions.Center;
-            perfTmp.color = Color.white;
+            perfTmp.color = new Color(0.18f, 0.13f, 0.09f, 1f);
 
             // Detaylar: Koridor & Süre
             Transform lanesChild = cardObj.transform.Find("LanesInfoText");
             GameObject lanesObj = lanesChild != null ? lanesChild.gameObject : new GameObject("LanesInfoText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             lanesObj.transform.SetParent(cardObj.transform, false);
             RectTransform lanesRt = lanesObj.GetComponent<RectTransform>();
-            lanesRt.anchoredPosition = new Vector2(0f, 10f);
-            lanesRt.sizeDelta = new Vector2(520f, 35f);
+            lanesRt.anchoredPosition = new Vector2(0f, 5f);
+            lanesRt.sizeDelta = new Vector2(520f, 34f);
             TextMeshProUGUI lanesTmp = lanesObj.GetComponent<TextMeshProUGUI>();
             lanesTmp.text = "Sağlam Koridor: 6 / 6 (+120 Altın)";
-            lanesTmp.fontSize = 18f;
+            lanesTmp.fontSize = 19f;
+            lanesTmp.fontStyle = FontStyles.Bold;
             lanesTmp.alignment = TextAlignmentOptions.Center;
-            lanesTmp.color = new Color(0.85f, 0.85f, 0.85f, 1f);
+            lanesTmp.color = new Color(0.28f, 0.22f, 0.17f, 1f);
 
             Transform timeChild = cardObj.transform.Find("TimeInfoText");
             GameObject timeObj = timeChild != null ? timeChild.gameObject : new GameObject("TimeInfoText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             timeObj.transform.SetParent(cardObj.transform, false);
             RectTransform timeRt = timeObj.GetComponent<RectTransform>();
-            timeRt.anchoredPosition = new Vector2(0f, -30f);
-            timeRt.sizeDelta = new Vector2(520f, 35f);
+            timeRt.anchoredPosition = new Vector2(0f, -32f);
+            timeRt.sizeDelta = new Vector2(520f, 34f);
             TextMeshProUGUI timeTmp = timeObj.GetComponent<TextMeshProUGUI>();
             timeTmp.text = "Kalan Süre: 00:22 (+55 Altın)";
-            timeTmp.fontSize = 18f;
+            timeTmp.fontSize = 19f;
+            timeTmp.fontStyle = FontStyles.Bold;
             timeTmp.alignment = TextAlignmentOptions.Center;
-            timeTmp.color = new Color(0.85f, 0.85f, 0.85f, 1f);
+            timeTmp.color = new Color(0.28f, 0.22f, 0.17f, 1f);
 
             // Ödül Özeti: "+280 Altın, +1 Elmas"
             Transform rewardsChild = cardObj.transform.Find("RewardSummaryText");
             GameObject rewardsObj = rewardsChild != null ? rewardsChild.gameObject : new GameObject("RewardSummaryText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             rewardsObj.transform.SetParent(cardObj.transform, false);
             RectTransform rewardsRt = rewardsObj.GetComponent<RectTransform>();
-            rewardsRt.anchoredPosition = new Vector2(0f, -90f);
-            rewardsRt.sizeDelta = new Vector2(540f, 55f);
+            rewardsRt.anchoredPosition = new Vector2(0f, -82f);
+            rewardsRt.sizeDelta = new Vector2(520f, 48f);
             TextMeshProUGUI rewardsTmp = rewardsObj.GetComponent<TextMeshProUGUI>();
             rewardsTmp.text = "+280 Altın, +1 Elmas";
-            rewardsTmp.fontSize = 26f;
+            rewardsTmp.fontSize = 25f;
             rewardsTmp.fontStyle = FontStyles.Bold;
             rewardsTmp.alignment = TextAlignmentOptions.Center;
-            rewardsTmp.color = new Color(1f, 0.9f, 0.3f, 1f);
+            rewardsTmp.color = new Color(0.72f, 0.36f, 0.0f, 1f);
 
             // Buton: "SONRAKİ SEVİYE"
             Transform nextBtnChild = cardObj.transform.Find("NextLevelButton");
             GameObject nextBtnObj = nextBtnChild != null ? nextBtnChild.gameObject : new GameObject("NextLevelButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             nextBtnObj.transform.SetParent(cardObj.transform, false);
             RectTransform nextRt = nextBtnObj.GetComponent<RectTransform>();
-            nextRt.anchoredPosition = new Vector2(0f, -190f);
-            nextRt.sizeDelta = new Vector2(380f, 95f);
+            nextRt.anchoredPosition = new Vector2(0f, -165f);
+            nextRt.sizeDelta = new Vector2(360f, 84f);
             Image nextImg = nextBtnObj.GetComponent<Image>();
             if (greenBtn != null) nextImg.sprite = greenBtn;
             Button nextBtn = nextBtnObj.GetComponent<Button>();
@@ -555,18 +579,19 @@ namespace Game.Editor
             nextTxtRt.offsetMax = Vector2.zero;
             TextMeshProUGUI nextTmp = nextTxtObj.GetComponent<TextMeshProUGUI>();
             nextTmp.text = "SONRAKİ SEVİYE";
-            nextTmp.fontSize = 24f;
+            nextTmp.fontSize = 23f;
             nextTmp.fontStyle = FontStyles.Bold;
             nextTmp.alignment = TextAlignmentOptions.Center;
             nextTmp.color = Color.white;
+            ApplyReadableOutline(nextTmp, 0.2f, new Color32(40, 20, 10, 255));
 
-            // Buton: "TEKRAR DENE"
+            // Buton: "TEKRAR ET"
             Transform retryBtnChild = cardObj.transform.Find("RetryButton");
             GameObject retryBtnObj = retryBtnChild != null ? retryBtnChild.gameObject : new GameObject("RetryButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
             retryBtnObj.transform.SetParent(cardObj.transform, false);
             RectTransform retryRt = retryBtnObj.GetComponent<RectTransform>();
-            retryRt.anchoredPosition = new Vector2(0f, -295f);
-            retryRt.sizeDelta = new Vector2(260f, 65f);
+            retryRt.anchoredPosition = new Vector2(0f, -260f);
+            retryRt.sizeDelta = new Vector2(260f, 62f);
             Image retryImg = retryBtnObj.GetComponent<Image>();
             if (yellowBtn != null) retryImg.sprite = yellowBtn;
             Button retryBtn = retryBtnObj.GetComponent<Button>();
@@ -581,10 +606,11 @@ namespace Game.Editor
             retryTxtRt.offsetMax = Vector2.zero;
             TextMeshProUGUI retryTmp = retryTxtObj.GetComponent<TextMeshProUGUI>();
             retryTmp.text = "TEKRAR ET";
-            retryTmp.fontSize = 18f;
+            retryTmp.fontSize = 20f;
             retryTmp.fontStyle = FontStyles.Bold;
             retryTmp.alignment = TextAlignmentOptions.Center;
             retryTmp.color = Color.white;
+            ApplyReadableOutline(retryTmp, 0.2f, new Color32(20, 50, 10, 255));
 
             VictoryPopupController controller = root.GetComponent<VictoryPopupController>();
             if (controller == null)

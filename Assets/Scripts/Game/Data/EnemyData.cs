@@ -11,7 +11,12 @@ namespace Game.Data
     public class EnemyData : BaseData
     {
         [Header("Kimlik (Identity)")]
-        // Kimlik özellikleri BaseData üzerinden yönetilir
+        [Tooltip("Düşmanın güç kademesi (1-10).")]
+        [Min(1)]
+        [SerializeField] private int tier = 1;
+
+        [Tooltip("Bu düşman boss veya mini-boss düşmanı mı?")]
+        [SerializeField] private bool isBoss = false;
 
         [Header("Dayanıklılık (Durability)")]
         [Tooltip("Gelen mermilerin gücünü kırarak düşmanın alacağı hasarı düşüren dayanıklılık miktarı.")]
@@ -64,6 +69,18 @@ namespace Game.Data
         {
             get => EntityName;
             set => EntityName = value;
+        }
+
+        public int Tier
+        {
+            get => Mathf.Max(1, tier);
+            set => tier = Mathf.Max(1, value);
+        }
+
+        public bool IsBoss
+        {
+            get => isBoss;
+            set => isBoss = value;
         }
 
         public float Armor

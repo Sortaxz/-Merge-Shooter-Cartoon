@@ -18,12 +18,15 @@ MonoBehaviour:
     maxHealth: 390
     currentHealth: 390
     tier: 5
-    icon: {fileID: 0}
+    icon: {fileID: 21300000, guid: 0f24fffe3efb341549e18a614f941dfc, type: 3}
     armor: 12
+    shieldLevel: 0
+    maxShieldLevel: 5
+    shieldHealthBonus: 40
     damage: 110
     attackRange: 4.2
     fireRate: 1.75
-    missChance: 6.0
+    missChance: 6
     magazineCapacity: 18
     reloadDuration: 1.6
     projectilePrefab: {fileID: 1000000000000000, guid: 8f029314eb2546208a38b1d989cb2184, type: 3}
@@ -36,6 +39,19 @@ MonoBehaviour:
     pierceCount: 0
     bulletSprite: {fileID: 0}
     bulletColor: {r: 1, g: 1, b: 1, a: 1}
-    selectionOutlineColor: {r: 1.00, g: 0.30, b: 0.75, a: 1}
+    selectionOutlineColor: {r: 1, g: 0.3, b: 0.75, a: 1}
     outlineOpacity: 0.9
     outlineWidth: 0.035
+    upgradeData: {fileID: 0}
+    towerPrefab: {fileID: 8605663184621961724, guid: e9851bcb8a1bb4a599c4842febacd0b3, type: 3}
+    buyCurrency: 900
+    unlockLevel: 5
+    unlockWave: 3
+    buyPoolWeight: 0.38
+    maxUpgradeLevel: 5
+    baseUpgradeCurrency: 360
+    upgradeCostMultiplier: 1.55
+    damageMultiplier: 1.2
+    attackSpeedMultiplier: 1.09
+    rangeMultiplier: 1.06
+    healthMultiplier: 1.16

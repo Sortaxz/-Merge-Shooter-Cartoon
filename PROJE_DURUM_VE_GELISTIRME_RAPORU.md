@@ -1,6 +1,8 @@
 # Merge Shooter Cartoon — Mevcut Durum, Eksikler ve Geliştirme Planı
 
-**İnceleme tarihi:** 3 Kasım 2026, Türkiye saati bağlamı  
+> **AKTİF YÜRÜTME KAYNAĞI UYARISI (6 Aralık 2026):** Bu dosya teknik denetim ve tarihsel bulgu kaydıdır (`B01–B16`). **"Sıradaki aşama nedir?"** veya **"sıradaki işlemi yap"** komutlarında bu dosyadaki eski `Aşama A–D` değil, **yalnızca** [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) dosyasındaki `TEK YETKİLİ YÜRÜTME KAYNAĞI` ve `[ ]` işaretli ilk madde esas alınır. *(Şu anki sıradaki işlem: **Aşama 1 — Madde 1**)*.
+
+**İnceleme tarihi:** 3 Kasım 2026 (Son Senkronizasyon: 6 Aralık 2026), Türkiye saati bağlamı  
 **Kapsam:** Çalışma klasöründeki mevcut kod, sahne, prefab, veri varlıkları, proje ayarları ve dokümantasyon.  
 **Yöntem:** Statik inceleme ve sistemler arası çağrı/bağlantı taraması. Unity Play Mode, derleme, cihaz testi veya canlı Firebase testi yapılmadı.  
 **Değişiklik kapsamı:** Bu rapor hazırlanırken oyun kodu ve varlıkları değiştirilmedi. Mevcut Git değişiklikleri incelemeye dahil edildi; bunların commit edilmiş veya doğrulanmış olduğu varsayılmadı.
@@ -193,6 +195,8 @@ Kaynak: [TowerUpgradeController](Assets/Scripts/Game/TowerUpgradeController.cs),
 
 Kaynak: [DefaultSaveSystem](Assets/Scripts/SaveSystem/Core/DefaultSaveSystem.cs), [CloudSyncStorage](Assets/Scripts/SaveSystem/Storage/CloudSyncStorage.cs).
 
+**Güncelleme (4 Aralık 2026 — Doğrulama bekliyor):** `DefaultSaveSystem.LoadAsync` içindeki yerel `_storage.Exists(saveName)` kısa devresi kaldırıldı; asenkron yükleme doğrudan `_storage.ReadAsync` üzerinden bulut/yerel akışa devredildi. Değişen dosya: `Assets/Scripts/SaveSystem/Core/DefaultSaveSystem.cs`. Test durumu: Unity Play Mode / yeni cihaz doğrulaması bekliyor.
+
 ### B02 — Bulut/yerel çakışma ve hesap ayrımı eksik — P0
 
 **Kanıt:** Buluttan içerik gelirse zaman/revizyon karşılaştırması yapılmadan yerel dosyaya yazılıyor. Yerel dosya adı tipe göre `PlayerData.save`; kullanıcı kimliği dosya yoluna dahil değil.
@@ -214,6 +218,8 @@ Kaynak: [DefaultSaveSystem](Assets/Scripts/SaveSystem/Core/DefaultSaveSystem.cs)
 **Kabul ölçütü:** İnternet kapalıyken uygulamayı arka plana alma/sonlandırma testi son tamamlanan işlemi korumalı.
 
 Kaynak: [SaveManager](Assets/Scripts/SaveSystem/Manager/SaveManager.cs), [WorldTimeApiProvider](Assets/Scripts/SaveSystem/Time/WorldTimeApiProvider.cs).
+
+**Güncelleme (4 Aralık 2026 — Doğrulama bekliyor):** `SaveManager.SaveGameAsync` içine eşzamanlı kayıt kilidi (`_isSaving` / `_pendingSaveRequested`) ve zaman API'si için 1.5 sn zaman aşımı eklendi; `OnApplicationQuit` ağ beklemeden anında senkron yerel kayıt yapacak şekilde güncellendi. Değişen dosya: `Assets/Scripts/SaveSystem/Manager/SaveManager.cs`. Test durumu: Unity Play Mode / çevrimdışı kapanış testi bekliyor.
 
 ### B04 — Atomik kayıt ve yedekten kurtarma iddiası eksik karşılanıyor — P0
 
@@ -331,6 +337,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 
 **Sınır:** Canlı Firebase kurallarının güvenli veya güvensiz olduğu bu incelemeden çıkarılamaz; kuralların repo içindeki sürümlenmiş karşılığı bulunamadı.
 
+**Güncelleme (4 Aralık 2026 — Kısmi / Doğrulama bekliyor):** `ProjectSettings/EditorBuildSettings.asset` sahne listesine `Assets/Scenes/Trail.unity` eklendi. Hedef mobil platform (`FIREBASE_ENABLED`) ve gerçek cihaz build doğrulaması açık (bkz. `YOL_HARITASI_VE_BUYUME_PLANI.md` Aşama 1 Madde 6).
+
 ## 6. Henüz tamamlanmamış ürün özellikleri
 
 | Özellik | Mevcut temel | Eksik iş | Öncelik |
@@ -417,7 +425,7 @@ Bu bölümdeki maddeler mevcut hataların onarımından sonra değerlendirilecek
 
 Görevler, günlük ödüller, başarımlar, koleksiyon, kozmetik, çevrimdışı gelir ve liderlik tablosu eklenebilir. Bunlar mevcut kapsamın zorunlu eksikleri değildir. Temel döngü ve ekonomi ölçülmeden eklenmeleri kapsamı büyütür. Gerçek para satın alma veya reklam kararı verilirse teslimat doğrulama, tekrar deneme ve cihaz platform akışları ayrı iş paketi olmalı.
 
-## 9. Önerilen uygulama sırası
+## 9. Önerilen uygulama sırası *(Güncel Yürütme Sırası İçin Bkz. `YOL_HARITASI_VE_BUYUME_PLANI.md`)*
 
 ### Aşama A — Güvenilir teknik temel
 
@@ -629,3 +637,16 @@ Yeni bir eksik tespit edilirse mevcut numaraları değiştirmeden B17 ve devamı
 Her çalışma oturumunun sonunda kısa bir devir notu bırak: **ne tamamlandı, ne doğrulanamadı, hangi karar bekleniyor ve sıradaki tek somut iş ne?** Böylece sonraki oturum aynı incelemeyi baştan yapmak zorunda kalmadan devam edebilir.
 
 **Önerilen ilk uygulama:** İ00 ile güncel başlangıç durumunu doğrula; ardından İ01 içindeki B01 yeni cihaz bulut yükleme sorununu tek başına ele al. Bu davranış testle doğrulandıktan sonra hesap ayrımı ve güvenli yerel kayıt işlerine geç.
+
+### 13.8 Oturum Devir Notu (4 Aralık 2026)
+
+- **Tamamlanan (Doğrulama bekliyor):** B01 (`DefaultSaveSystem.cs`), B03 (`SaveManager.cs`) ve B16 sahne listesi (`EditorBuildSettings.asset`) güncellendi; tüm teknik bulgular ve büyüme/gelir aşamaları tek sıralı planda [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) dosyasına eşleştirildi.
+- **Doğrulanamayan:** Unity derlemesi, çalışma alanındaki ekonomi/upgrade değişikliklerinin Play Mode testi, `MergeShooterAcceptanceTests` (29/29) yeniden koşusu ve cihaz build'i henüz yapılmadı.
+- **Bekleyen karar:** İlk yayın hedef platformu (Android / iOS) ve `FIREBASE_ENABLED` platform kapsamı.
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` Aşama 1 — Madde 1 (`İ00`): Unity'de derleme ve kabul testlerini çalıştırıp mevcut çalışma alanını doğrula ve commit'le.
+
+### 13.9 Yeni Özellik Genişleme Kapsamı ve Plan Senkronizasyonu (4 Aralık 2026)
+
+- **Eklenen Kapsam:** Oyunu basitlikten çıkarıp türdeki rakiplerden ayrıştırmak amacıyla önerilen 13 yeni özellik (Çift katmanlı ve yenilgide sıfırlanan Savaş Altını ekonomisi, Seviyeye entegre dinamik slot artma/azalma, Ücretli bot gönderme ve taktik slot yönetimi, Özel yetenek kartları, Seviye 10+ imza bot dalgaları, Rütbe sistemi ve rütbeye özel silahlar, Silah Atölyesi ve atölye silahıyla oyuna başlama, Hibrit Ordu/Asker sekmesi, Silah Skinleri ve Oto Yükseltme) detaylı uygunluk ve mimari analiziyle [`YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md`](YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md) dosyasına yazıldı.
+- **Mevcut Planlarla Uyum:** Bu rapordaki tüm teknik bulgular (`B01–B16`, `İ00–İ10`) ve öncelik sırası korunmuştur; yeni özellikler mevcut Aşama 1–5 sırasını bozmadan [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) Bölüm 4 (Madde 20–29) altına ilgili faz etiketleriyle entegre edilmiştir.
+- **Teknik Etki Notu:** Yeni çift katmanlı para sistemi (Madde 20), `B10` ve `İ05` ekonomi kapsamını genişletir (`RunGold` vs kalıcı `MetaGold`/`Gems`); Aşama 1 Madde 1 doğrulaması tamamlandıktan sonra uygulanacaktır.

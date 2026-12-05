@@ -18,7 +18,7 @@ MonoBehaviour:
     maxHealth: 100
     currentHealth: 100
     tier: 1
-    icon: {fileID: 0}
+    icon: {fileID: 21300000, guid: 8da39e311877e4fdf8eae8e37c8aff45, type: 3}
     armor: 0
     shieldLevel: 0
     maxShieldLevel: 5
@@ -43,3 +43,15 @@ MonoBehaviour:
     outlineOpacity: 0.9
     outlineWidth: 0.04
     upgradeData: {fileID: 0}
+    towerPrefab: {fileID: 5788786023262044159, guid: ce6743d5c646f4454a77e14a04dd7d79, type: 3}
+    buyCurrency: 50
+    unlockLevel: 1
+    unlockWave: 1
+    buyPoolWeight: 1
+    maxUpgradeLevel: 5
+    baseUpgradeCurrency: 35
+    upgradeCostMultiplier: 1.48
+    damageMultiplier: 1.18
+    attackSpeedMultiplier: 1.08
+    rangeMultiplier: 1.05
+    healthMultiplier: 1.15

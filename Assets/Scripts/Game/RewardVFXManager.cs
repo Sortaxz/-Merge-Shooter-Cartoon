@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -8,9 +7,10 @@ using UI;
 namespace Game
 {
     /// <summary>
-    /// Düşman öldüğünde yere saçılan ve ardından ekrandaki para/elmas barına kavisli bir yayla
-    /// uçan ödül parçacıklarını (Gold & Gem) ve +Gold yüzen yazılarını yöneten görsel efekt yöneticisi.
-    /// Tüm UI nesneleri (Konteyner ve Prefab'ler) Unity Editöründe oluşturulur ve serialize edilir.
+    /// Düşman öldüğünde, dalga temizlendiğinde veya bölüm kazanıldığında ekranın üst alanındaki
+    /// para barı (CoinBG) çevresinde tıklamaları kesinlikle engellemeden (raycastTarget = false)
+    /// +Altın / +Elmas bildirim animasyonunu oynatan görsel efekt yöneticisi.
+    /// Altın/Elmas değerleri artık gecikmesiz olarak doğrudan CurrencyManager'a işlenir.
     /// </summary>
     [DisallowMultipleComponent]
     public class RewardVFXManager : MonoBehaviour
@@ -33,15 +33,19 @@ namespace Game
         [Tooltip("Yüzen metin (+Gold, +Gem) UI prefabı.")]
         [SerializeField] private GameObject floatingTextPrefab;
 
-        [Header("Animasyon Parametreleri")]
-        [Tooltip("Düşman öldüğünde paraların dışarı saçılma yarıçapı.")]
-        [SerializeField] private float burstRadius = 75f;
-        [Tooltip("Dışarı patlama / saçılma süresi (Saniye).")]
-        [SerializeField] private float burstDuration = 0.3f;
-        [Tooltip("Hedefe doğru kavisli uçuş süresi (Saniye).")]
-        [SerializeField] private float flyDuration = 0.55f;
-        [Tooltip("Paraların hedefe tek tek sıralı gitmesi için aradaki gecikme (Saniye).")]
-        [SerializeField] private float staggerDelay = 0.06f;
+        [Header("Üst Bar Ödül Animasyonu Ayarları")]
+        [Tooltip("Ödül metninin CoinBG altında başlayacağı dikey ofset (piksel).")]
+        [SerializeField] private float startYOffset = -38f;
+        [Tooltip("Ödül metninin CoinBG'ye doğru yükseleceği bitiş dikey ofseti (piksel).")]
+        [SerializeField] private float endYOffset = -8f;
+        [Tooltip("Ödül metninin sağa kayma ofseti (sol taraftaki coin ikonuna çarpmaması için).")]
+        [SerializeField] private float horizontalBaseOffset = 28f;
+        [Tooltip("Yatay dağılma payı (ardışık öldürmelerde üst üste binmeyi azaltır).")]
+        [SerializeField] private float horizontalJitter = 22f;
+        [Tooltip("Animasyon toplam süresi (Saniye).")]
+        [SerializeField] private float popupDuration = 0.55f;
+        [Tooltip("Aynı anda ekranda gösterilecek maksimum üst bar ödül yazısı sayısı.")]
+        [SerializeField] private int maxConcurrentPopups = 8;
 
         [Header("Yüzen Yazı (Floating Text)")]
         [SerializeField] private bool showFloatingText = true;
@@ -49,6 +53,7 @@ namespace Game
         [SerializeField] private Color gemTextColor = new Color(0.2f, 0.9f, 1f, 1f);
 
         private Canvas _targetCanvas;
+        private int _activePopupCount = 0;
 
         public RectTransform GoldTarget
         {
@@ -65,7 +70,11 @@ namespace Game
         public RectTransform VfxContainer
         {
             get => vfxContainer;
-            set => vfxContainer = value;
+            set
+            {
+                vfxContainer = value;
+                EnsureNonBlockingContainer();
+            }
         }
 
         public GameObject CoinTokenPrefab
@@ -115,6 +124,21 @@ namespace Game
                     vfxContainer = existing.GetComponent<RectTransform>();
                 }
             }
+
+            EnsureNonBlockingContainer();
+        }
+
+        private void EnsureNonBlockingContainer()
+        {
+            if (vfxContainer == null) return;
+
+            CanvasGroup cg = vfxContainer.GetComponent<CanvasGroup>();
+            if (cg == null)
+            {
+                cg = vfxContainer.gameObject.AddComponent<CanvasGroup>();
+            }
+            cg.blocksRaycasts = false;
+            cg.interactable = false;
         }
 
         private void EnsureTargets()
@@ -155,25 +179,31 @@ namespace Game
         }
 
         /// <summary>
-        /// Düşman öldüğünde çağrılır: Altın ve şansına bağlı Elmas ödülünü efektli olarak fırlatır.
+        /// Geriye dönük uyumluluk: Düşman öldüğünde görsel ödül efektini oynatır (altın kasaya anında işlenir).
         /// </summary>
         public void SpawnLootFromEnemy(Enemy enemy)
         {
             if (enemy == null || enemy.Data == null) return;
-
-            Vector3 worldPos = enemy.transform.position;
-            int gold = enemy.Data.GoldReward;
-            float gemChance = enemy.Data.GemDropChance;
-            int gemReward = enemy.Data.GemReward;
-
-            SpawnLoot(worldPos, gold, gemChance, gemReward);
+            ShowTopBarRewardPopup(enemy.Data.GoldReward, 0);
         }
 
         /// <summary>
-        /// Belirtilen dünya/ekran pozisyonunda ödül fırlatır.
+        /// Geriye dönük uyumluluk: Sadece görsel üst bar ödül bildirimini tetikler (ekstra altın eklemez).
         /// </summary>
         public void SpawnLoot(Vector3 worldPosition, int totalGold, float gemChance = 0f, int gemAmount = 1)
         {
+            int gems = (gemChance > 0f && gemAmount > 0) ? gemAmount : 0;
+            ShowTopBarRewardPopup(totalGold, gems);
+        }
+
+        /// <summary>
+        /// Ekranın üst alanındaki CoinBG hedefi çevresinde tıklamayı engellemeyen +Altın / +Elmas animasyonu oynatır.
+        /// </summary>
+        public void ShowTopBarRewardPopup(int totalGold, int gemAmount = 0)
+        {
+            if (!showFloatingText || (totalGold <= 0 && gemAmount <= 0))
+                return;
+
             if (vfxContainer == null)
             {
                 EnsureCanvasAndContainer();
@@ -182,210 +212,148 @@ namespace Game
 
             EnsureTargets();
 
-            Vector2 spawnCanvasPos = WorldOrScreenToCanvasPos(worldPosition);
+            if (!gameObject.activeInHierarchy || !vfxContainer.gameObject.activeInHierarchy)
+                return;
 
-            // 1. Yüzen Yazı (+Gold, +Gem)
-            if (showFloatingText && totalGold > 0)
+            if (totalGold > 0 && _activePopupCount < maxConcurrentPopups)
             {
-                SpawnFloatingText(spawnCanvasPos, $"+{totalGold}", goldTextColor);
+                Vector2 targetPos = GetTargetCanvasPosition(goldTarget);
+                float xJitter = horizontalBaseOffset + Random.Range(-horizontalJitter, horizontalJitter);
+                SpawnTopBarFloatingText(targetPos, xJitter, $"+{totalGold}", goldTextColor, triggerPunch: true);
             }
 
-            // 2. Altın Sikkesi Parçacıkları (Görsel doyum için 3-6 parça halinde yayılır)
-            int tokenCount = Mathf.Clamp(Mathf.CeilToInt(totalGold / 3f), 3, 7);
-            int goldPerToken = Mathf.Max(1, totalGold / tokenCount);
-            int remainderGold = totalGold - (goldPerToken * tokenCount);
-
-            for (int i = 0; i < tokenCount; i++)
+            if (gemAmount > 0 && _activePopupCount < maxConcurrentPopups)
             {
-                int currentTokenGold = goldPerToken + (i == 0 ? remainderGold : 0);
-                float delay = i * staggerDelay;
-                StartCoroutine(AnimateLootToken(spawnCanvasPos, goldTarget, coinTokenPrefab, currentTokenGold, delay, isGem: false));
-            }
-
-            // 3. Şans Faktörü: Düşük İhtimalle Elmas (Gem) Düşüşü
-            if (gemChance > 0f)
-            {
-                float roll = Random.Range(0f, 100f);
-                if (roll <= gemChance)
-                {
-                    int gems = Mathf.Max(1, gemAmount);
-                    if (showFloatingText)
-                    {
-                        SpawnFloatingText(spawnCanvasPos + new Vector2(0f, 35f), $"+{gems} GEM!", gemTextColor);
-                    }
-
-                    RectTransform target = gemTarget != null ? gemTarget : goldTarget;
-                    StartCoroutine(AnimateLootToken(spawnCanvasPos, target, gemTokenPrefab != null ? gemTokenPrefab : coinTokenPrefab, gems, 0.15f, isGem: true));
-                }
+                RectTransform target = gemTarget != null ? gemTarget : goldTarget;
+                Vector2 targetPos = GetTargetCanvasPosition(target);
+                SpawnTopBarFloatingText(targetPos + new Vector2(0f, -26f), Random.Range(-15f, 15f), $"+{gemAmount} GEM", gemTextColor, triggerPunch: false);
             }
         }
 
-        private Vector2 WorldOrScreenToCanvasPos(Vector3 worldPos)
+        private void SpawnTopBarFloatingText(Vector2 targetCanvasPos, float xOffset, string text, Color color, bool triggerPunch)
         {
-            if (_targetCanvas == null || vfxContainer == null) return Vector2.zero;
+            if (vfxContainer == null) return;
 
-            Camera cam = _targetCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _targetCanvas.worldCamera;
-            if (cam == null) cam = Camera.main;
-
-            Vector2 screenPos = cam != null ? (Vector2)cam.WorldToScreenPoint(worldPos) : (Vector2)worldPos;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(vfxContainer, screenPos, cam, out Vector2 localPoint);
-            return localPoint;
-        }
-
-        private IEnumerator AnimateLootToken(Vector2 startPos, RectTransform target, GameObject tokenPrefab, int rewardAmount, float delay, bool isGem)
-        {
-            if (vfxContainer == null || tokenPrefab == null) yield break;
-
-            GameObject tokenObj = Instantiate(tokenPrefab, vfxContainer);
-            tokenObj.SetActive(true);
-
-            RectTransform rt = tokenObj.GetComponent<RectTransform>();
-            rt.anchoredPosition = startPos;
-            rt.localScale = Vector3.zero;
-
-            // Rastgele saçılma yönü (Yukarı yönlü hafif yay biçiminde)
-            float angle = Random.Range(20f, 160f) * Mathf.Deg2Rad;
-            float dist = Random.Range(burstRadius * 0.6f, burstRadius * 1.2f);
-            Vector2 burstTarget = startPos + new Vector2(Mathf.Cos(angle) * dist, Mathf.Sin(angle) * dist);
-
-            // AŞAMA 1: Dışarı Saçılma & Büyüme (Burst / Pop Out)
-            float elapsed = 0f;
-            while (elapsed < burstDuration)
+            GameObject textObj;
+            if (floatingTextPrefab != null)
             {
-                elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(elapsed / burstDuration);
-                
-                // Ease-Out Back (Yaylanarak büyüme)
-                float scaleOvershoot = 1.70158f;
-                float scaleT = 1f + (scaleOvershoot + 1f) * Mathf.Pow(t - 1f, 3f) + scaleOvershoot * Mathf.Pow(t - 1f, 2f);
-                rt.localScale = Vector3.one * Mathf.Clamp(scaleT, 0f, 1.3f);
-
-                // Quad Out pozisyon
-                float posT = 1f - (1f - t) * (1f - t);
-                rt.anchoredPosition = Vector2.Lerp(startPos, burstTarget, posT);
-
-                yield return null;
-            }
-
-            rt.localScale = Vector3.one;
-            rt.anchoredPosition = burstTarget;
-
-            // AŞAMA 2: Kısa Havada Kalış (Stagger Delay)
-            if (delay > 0f)
-            {
-                yield return new WaitForSeconds(delay);
-            }
-
-            // AŞAMA 3: Kavisli Bezier Uçuşu (Flight to Top UI)
-            Vector2 currentBurstPos = rt.anchoredPosition;
-            elapsed = 0f;
-
-            Vector2 targetPos = GetTargetCanvasPosition(target);
-            Vector2 midPoint = (currentBurstPos + targetPos) * 0.5f;
-            float curveOffset = (currentBurstPos.x < targetPos.x ? -100f : 100f);
-            Vector2 controlPoint = midPoint + new Vector2(curveOffset, 120f);
-
-            while (elapsed < flyDuration)
-            {
-                elapsed += Time.deltaTime;
-                float t = Mathf.Clamp01(elapsed / flyDuration);
-
-                // Ease In Quad (Hızlanarak hedefe çekilme)
-                float easeT = t * t;
-
-                targetPos = GetTargetCanvasPosition(target);
-
-                Vector2 bezierPos = Mathf.Pow(1f - easeT, 2f) * currentBurstPos + 
-                                    2f * (1f - easeT) * easeT * controlPoint + 
-                                    Mathf.Pow(easeT, 2f) * targetPos;
-
-                rt.anchoredPosition = bezierPos;
-
-                float currentScale = Mathf.Lerp(1.2f, 0.75f, easeT);
-                rt.localScale = Vector3.one * currentScale;
-
-                yield return null;
-            }
-
-            // AŞAMA 4: Hedefe Çarpma & Ödülü Kasaya Ekleme
-            if (isGem)
-            {
-                if (CurrencyManager.Instance != null)
-                {
-                    CurrencyManager.Instance.AddGems(rewardAmount);
-                }
+                textObj = Instantiate(floatingTextPrefab, vfxContainer);
             }
             else
             {
-                if (CurrencyManager.Instance != null)
-                {
-                    CurrencyManager.Instance.AddGold(rewardAmount);
-                }
-
-                if (CurrencyUIController.Instance != null)
-                {
-                    CurrencyUIController.Instance.TriggerPunch();
-                }
+                textObj = new GameObject("TopRewardText", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                textObj.transform.SetParent(vfxContainer, false);
+                RectTransform fallbackRt = textObj.GetComponent<RectTransform>();
+                fallbackRt.sizeDelta = new Vector2(180f, 44f);
             }
 
-            Destroy(tokenObj);
-        }
-
-        private Vector2 GetTargetCanvasPosition(RectTransform target)
-        {
-            if (target == null || vfxContainer == null || _targetCanvas == null) return new Vector2(0f, 400f);
-
-            Camera cam = _targetCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _targetCanvas.worldCamera;
-            Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(cam, target.position);
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(vfxContainer, screenPoint, cam, out Vector2 localPoint);
-            return localPoint;
-        }
-
-        private void SpawnFloatingText(Vector2 canvasPos, string text, Color color)
-        {
-            if (vfxContainer == null || floatingTextPrefab == null) return;
-
-            GameObject textObj = Instantiate(floatingTextPrefab, vfxContainer);
             textObj.SetActive(true);
+            textObj.transform.SetAsLastSibling();
+
+            // Tıklama ve oyun akışının kesinlikle engellenmemesi için tüm raycastleri kapat
+            Graphic[] graphics = textObj.GetComponentsInChildren<Graphic>(true);
+            for (int i = 0; i < graphics.Length; i++)
+            {
+                graphics[i].raycastTarget = false;
+            }
+
+            CanvasGroup cg = textObj.GetComponent<CanvasGroup>();
+            if (cg == null)
+            {
+                cg = textObj.AddComponent<CanvasGroup>();
+            }
+            cg.blocksRaycasts = false;
+            cg.interactable = false;
 
             RectTransform rt = textObj.GetComponent<RectTransform>();
-            rt.anchoredPosition = canvasPos + new Vector2(0f, 30f);
+            Vector2 startPos = targetCanvasPos + new Vector2(xOffset, startYOffset);
+            Vector2 endPos = targetCanvasPos + new Vector2(xOffset * 0.2f, endYOffset);
+            rt.anchoredPosition = startPos;
+            rt.localScale = Vector3.one * 0.7f;
 
             TextMeshProUGUI tmp = textObj.GetComponentInChildren<TextMeshProUGUI>();
             if (tmp != null)
             {
                 tmp.text = text;
                 tmp.color = color;
+                tmp.raycastTarget = false;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.fontStyle = FontStyles.Bold;
             }
 
-            StartCoroutine(AnimateFloatingText(textObj, rt, tmp));
+            _activePopupCount++;
+            StartCoroutine(AnimateTopBarPopup(textObj, rt, cg, startPos, endPos, triggerPunch));
         }
 
-        private IEnumerator AnimateFloatingText(GameObject obj, RectTransform rt, TextMeshProUGUI tmp)
+        private IEnumerator AnimateTopBarPopup(GameObject obj, RectTransform rt, CanvasGroup cg, Vector2 startPos, Vector2 endPos, bool triggerPunch)
         {
-            float duration = 0.85f;
+            float duration = Mathf.Max(0.2f, popupDuration);
             float elapsed = 0f;
-            Vector2 startPos = rt.anchoredPosition;
-            Vector2 endPos = startPos + new Vector2(0f, 65f);
-            Color initialColor = tmp != null ? tmp.color : Color.white;
+            bool punchTriggered = false;
 
             while (elapsed < duration)
             {
-                elapsed += Time.deltaTime;
+                if (obj == null) yield break;
+
+                elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / duration);
+                float easeOut = 1f - Mathf.Pow(1f - t, 3f);
 
-                rt.anchoredPosition = Vector2.Lerp(startPos, endPos, 1f - Mathf.Pow(1f - t, 2f));
+                rt.anchoredPosition = Vector2.Lerp(startPos, endPos, easeOut);
 
-                if (t > 0.6f && tmp != null)
+                // İlk %25 sürede hızlıca 1.15x büyüyüp sonra normal boyuta yerleşir
+                float scale = t < 0.25f
+                    ? Mathf.Lerp(0.7f, 1.15f, t / 0.25f)
+                    : Mathf.Lerp(1.15f, 0.95f, (t - 0.25f) / 0.75f);
+                rt.localScale = Vector3.one * scale;
+
+                // Son %35 sürede akıcı fade-out ve CoinBG punch
+                if (t >= 0.65f)
                 {
-                    float fadeT = (t - 0.6f) / 0.4f;
-                    tmp.color = new Color(initialColor.r, initialColor.g, initialColor.b, 1f - fadeT);
+                    if (triggerPunch && !punchTriggered)
+                    {
+                        punchTriggered = true;
+                        CurrencyUIController.Instance?.TriggerPunch();
+                    }
+                    cg.alpha = Mathf.Clamp01(1f - ((t - 0.65f) / 0.35f));
+                }
+                else
+                {
+                    cg.alpha = 1f;
                 }
 
                 yield return null;
             }
 
-            Destroy(obj);
+            if (triggerPunch && !punchTriggered)
+            {
+                CurrencyUIController.Instance?.TriggerPunch();
+            }
+
+            _activePopupCount = Mathf.Max(0, _activePopupCount - 1);
+            if (obj != null)
+            {
+                Destroy(obj);
+            }
+        }
+
+        private Vector2 GetTargetCanvasPosition(RectTransform target)
+        {
+            if (target == null || vfxContainer == null)
+                return new Vector2(0f, 400f);
+
+            if (_targetCanvas == null)
+            {
+                _targetCanvas = vfxContainer.GetComponentInParent<Canvas>();
+            }
+
+            Camera cam = (_targetCanvas != null && _targetCanvas.renderMode != RenderMode.ScreenSpaceOverlay)
+                ? _targetCanvas.worldCamera
+                : null;
+
+            Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(cam, target.position);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(vfxContainer, screenPoint, cam, out Vector2 localPoint);
+            return localPoint;
         }
     }
 }

@@ -43,8 +43,10 @@ namespace Game.Data
             float totalTime,
             float remainingTime,
             int enemiesKilled,
-            int totalEnemies)
+            int totalEnemies,
+            EconomySettingsSO economySettings = null)
         {
+            EconomySettingsSO settings = economySettings != null ? economySettings : EconomySettingsSO.LoadDefault();
             var res = new LevelPerformanceResult();
             res.LevelNumber = levelNumber;
             res.TotalLanes = Mathf.Max(1, totalLanes);
@@ -91,12 +93,18 @@ namespace Game.Data
                 res.RankTitle = "KIL PAYI ZAFER!";
             }
 
-            // 3. Ödül Dağılımı
-            res.BaseGold = 40 + (levelNumber * 15);
+            // 3. Ödül Dağılımı (EconomySettingsSO üzerinden merkezi denge)
+            int baseGoldConst = settings != null ? settings.LevelClearBaseGold : 45;
+            int goldPerLevel = settings != null ? settings.LevelClearGoldPerLevel : 12;
+            int laneBase = settings != null ? settings.LaneBonusBaseGold : 8;
+            int lanePerLevel = settings != null ? settings.LaneBonusGoldPerLevel : 2;
+            float timeBonusMult = settings != null ? settings.TimeBonusPerRemainingSecond : 2.0f;
+
+            res.BaseGold = baseGoldConst + (levelNumber * goldPerLevel);
             // Koridor bonusu: Her sağlam koridor için ekstra altın
-            res.LaneBonusGold = res.IntactLanes * (8 + levelNumber * 2);
+            res.LaneBonusGold = res.IntactLanes * (laneBase + levelNumber * lanePerLevel);
             // Süre bonusu: Kalan her saniye için ekstra altın
-            res.TimeBonusGold = Mathf.RoundToInt(res.RemainingTime * 2.5f);
+            res.TimeBonusGold = Mathf.RoundToInt(res.RemainingTime * timeBonusMult);
 
             res.TotalGoldReward = res.BaseGold + res.LaneBonusGold + res.TimeBonusGold;
 

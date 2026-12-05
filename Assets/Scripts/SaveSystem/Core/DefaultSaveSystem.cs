@@ -91,13 +91,10 @@ namespace SaveSystem.Core
         {
             saveName = saveName ?? GetDefaultSaveName<T>();
 
-            if (!_storage.Exists(saveName))
-            {
-                return new T();
-            }
-
             try
             {
+                // CloudSyncStorage gibi decorator katmanları yerel dosya yokken buluttan okuyabilsin diye
+                // Exists() ön kontrolü yerine doğrudan ReadAsync çağrılır.
                 string encryptedData = await _storage.ReadAsync(saveName);
                 if (string.IsNullOrEmpty(encryptedData)) return new T();
 

@@ -146,7 +146,15 @@ namespace Tests
         [SetUp]
         public void SetUp()
         {
+            Time.timeScale = 1f;
             Tower.DeselectAll();
+
+            // Önceki testlerden kalabilecek CurrencyManager örneklerini temizle
+            var strayCm = Object.FindObjectsByType<CurrencyManager>(FindObjectsInactive.Include);
+            for (int i = 0; i < strayCm.Length; i++)
+            {
+                if (strayCm[i] != null) Object.DestroyImmediate(strayCm[i].gameObject);
+            }
 
             // Test için mock hiyerarşi oluştur
             _mockCanvasObj = new GameObject("MockCanvas", typeof(RectTransform));
@@ -220,7 +228,9 @@ namespace Tests
         [TearDown]
         public void TearDown()
         {
+            Time.timeScale = 1f;
             Tower.DeselectAll();
+            CurrencyManager.Instance = null;
 
             if (GameManager.Instance == _gameManager)
             {
@@ -1058,11 +1068,12 @@ namespace Tests
             so.FindProperty("shieldHealthBonus").floatValue = 40f;
             so.ApplyModifiedProperties();
 
-            // Kule oluştur ve maksimum kalkan seviyesini 3 olarak sınırla
+            // Kule oluştur ve maksimum upgrade seviyesini 4 (3 yükseltme = 3 kalkan seviyesi) olarak sınırla
             Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
             Assert.IsNotNull(tower);
             tower.Data.MaxShieldLevel = 3;
             tower.Data.ShieldLevel = 0;
+            tower.Data.MaxUpgradeLevel = 4;
             float initialMaxHp = tower.Data.MaxHealth;
 
             // Kuleyi seç
@@ -1324,6 +1335,141 @@ namespace Tests
             Assert.AreEqual(newTestColor.r, updatedMatColor.r, 0.01f, "Dinamik renk güncellemesi materyale yansımalıdır.");
 
             tower.Deselect();
+        }
+        #endregion
+
+        #region Phase 5: Ekonomi, BuyBtn & UpgradeBtn Kabul Testleri
+        [Test]
+        public void Phase5_UpgradeBtn_WithoutSelectedTower_DoesNothingAndStaysDisabled()
+        {
+            Tower.DeselectAll();
+
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController area = areaObj.GetComponent<ActionAreaController>();
+            GameObject upBtnObj = new GameObject("UpgradeBtn", typeof(RectTransform), typeof(Button));
+            upBtnObj.transform.SetParent(areaObj.transform, false);
+            Button upBtn = upBtnObj.GetComponent<Button>();
+
+            SerializedObject so = new SerializedObject(area);
+            so.FindProperty("upgradeShieldBtn").objectReferenceValue = upBtn;
+            so.ApplyModifiedProperties();
+
+            area.UpdateUpgradeButtonInteractable();
+            Assert.IsFalse(upBtn.interactable, "Kule seçilmeden UpgradeBtn aktif olmamalıdır.");
+
+            area.UpgradeShieldDefense();
+            Assert.IsFalse(upBtn.interactable, "Kule seçilmeden UpgradeBtn tıklansa da pasif kalmalıdır.");
+
+            Object.DestroyImmediate(areaObj);
+        }
+
+        [Test]
+        public void Phase5_UpgradeBtn_WithSufficientAndInsufficientGold_BehavesCorrectly()
+        {
+            Time.timeScale = 1f;
+            int savedGold = PlayerPrefs.GetInt("Player_Gold", 250);
+            GameObject cmObj = new GameObject("CurrencyManager", typeof(CurrencyManager));
+            CurrencyManager cm = cmObj.GetComponent<CurrencyManager>();
+            CurrencyManager.Instance = cm;
+            cm.SpendGold(cm.CurrentGold, false); // 0'a çek
+            cm.AddGold(100, false);
+
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            tower.Select();
+
+            int cost = tower.NextUpgradeCost;
+            Assert.Greater(cost, 0, "Upgrade maliyeti 0'dan büyük olmalıdır.");
+            float initialDmg = tower.Data.Damage;
+            float initialRate = tower.Data.FireRate;
+
+            bool ok = tower.UpgradeController.TryPurchaseUpgrade(out string failReason);
+            Assert.IsTrue(ok, $"Yeterli altınla upgrade başarılı olmalıydı: {failReason}");
+            Assert.AreEqual(100 - cost, cm.CurrentGold, "Upgrade maliyeti altından düşülmelidir.");
+            Assert.Greater(tower.Data.Damage, initialDmg, "Upgrade sonrası hasar artmalıdır.");
+            Assert.Greater(tower.Data.FireRate, initialRate, "Upgrade sonrası atış hızı artmalıdır.");
+
+            // Yetersiz bakiye testi
+            cm.SpendGold(cm.CurrentGold, false);
+            cm.AddGold(1, false);
+            int levelBeforeFail = tower.UpgradeLevel;
+            bool failOk = tower.UpgradeController.TryPurchaseUpgrade(out _);
+            Assert.IsFalse(failOk, "Yetersiz altınla upgrade başarısız olmalıdır.");
+            Assert.AreEqual(1, cm.CurrentGold, "Yetersiz altınla bakiye değişmemeli ve eksiye düşmemelidir.");
+            Assert.AreEqual(levelBeforeFail, tower.UpgradeLevel, "Başarısız upgrade sonrası seviye değişmemelidir.");
+
+            tower.Deselect();
+            Object.DestroyImmediate(cmObj);
+            PlayerPrefs.SetInt("Player_Gold", savedGold);
+        }
+
+        [Test]
+        public void Phase5_BuyBtn_WithExactGold_SpendsToZeroAndSpawnsTower()
+        {
+            Time.timeScale = 1f;
+            int savedGold = PlayerPrefs.GetInt("Player_Gold", 250);
+            GameObject cmObj = new GameObject("CurrencyManager", typeof(CurrencyManager));
+            CurrencyManager cm = cmObj.GetComponent<CurrencyManager>();
+            CurrencyManager.Instance = cm;
+
+            _gameManager.RollNextBuyOffer(allowSameAsCurrent: true);
+            int price = _gameManager.CurrentBuyOfferPrice;
+            Assert.Greater(price, 0);
+
+            cm.SpendGold(cm.CurrentGold, false);
+            cm.AddGold(price, false);
+
+            bool purchased = _gameManager.TryPurchaseCurrentOffer(out Tower spawned, out string reason);
+            Assert.IsTrue(purchased, $"Tam bakiye ile satın alma başarılı olmalıydı: {reason}");
+            Assert.IsNotNull(spawned);
+            Assert.AreEqual(0, cm.CurrentGold, "Tam bakiye harcandığında bakiye 0 kalmalıdır.");
+
+            Object.DestroyImmediate(cmObj);
+            PlayerPrefs.SetInt("Player_Gold", savedGold);
+        }
+
+        [Test]
+        public void Phase5_BuyPool_UnlocksNewTowersOnWaveAndLevelProgression()
+        {
+            var level1Wave1 = _gameManager.GetAvailableBuyPool(1, 1);
+            var level1Wave3 = _gameManager.GetAvailableBuyPool(1, 3);
+            var level3Wave2 = _gameManager.GetAvailableBuyPool(3, 2);
+
+            Assert.IsTrue(level1Wave1.Exists(t => t.Tier == 1), "Level 1 Wave 1 havuzunda Tier 1 açık olmalıdır.");
+            Assert.IsFalse(level1Wave1.Exists(t => t.Tier == 2), "Level 1 Wave 1 havuzunda Tier 2 henüz açık olmamalıdır.");
+            Assert.IsTrue(level1Wave3.Exists(t => t.Tier == 2), "Level 1 Wave 3'te Tier 2 açılmalıdır.");
+            Assert.IsTrue(level3Wave2.Exists(t => t.Tier == 3), "Level 3 Wave 2'de Tier 3 açılmalıdır.");
+            Assert.IsTrue(level3Wave2.Exists(t => t.Tier == 1), "Önceki Tier'lar sonraki levellerde de açık kalmalıdır.");
+        }
+
+        [Test]
+        public void Phase5_RecycleTower_FreesSlotAndUpdatesBuyBtn()
+        {
+            GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController area = areaObj.GetComponent<ActionAreaController>();
+            GameObject buyBtnObj = new GameObject("BuyBtn", typeof(RectTransform), typeof(Button));
+            buyBtnObj.transform.SetParent(areaObj.transform, false);
+            Button buyBtn = buyBtnObj.GetComponent<Button>();
+
+            SerializedObject so = new SerializedObject(area);
+            so.FindProperty("buyTowerBtn").objectReferenceValue = buyBtn;
+            so.ApplyModifiedProperties();
+
+            // Tüm slotları doldur
+            Tower firstTower = null;
+            for (int i = 0; i < _gridSlots.Count; i++)
+            {
+                Tower t = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[i]);
+                if (i == 0) firstTower = t;
+            }
+
+            area.UpdateBuyButtonState();
+            Assert.IsFalse(buyBtn.interactable, "Tüm slotlar doluyken BuyBtn pasif olmalıdır.");
+
+            area.RecycleTower(firstTower);
+            Assert.IsNotNull(_gameManager.GetEmptyGridSlot(), "Recycle sonrası en az 1 boş slot açılmalıdır.");
+            Assert.IsTrue(buyBtn.interactable, "Boş slot açıldıktan sonra BuyBtn tekrar aktifleşmelidir.");
+
+            Object.DestroyImmediate(areaObj);
         }
         #endregion
         #endregion

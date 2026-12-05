@@ -144,36 +144,48 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Game.Tower
   data:
-    id: 
-    entityName: 
-    maxHealth: 0
-    currentHealth: 0
-    tier: 1
-    icon: {fileID: 0}
-    armor: 0
+    id: tower_02
+    entityName: Tower Lv.2 (Crossbow)
+    maxHealth: 140
+    currentHealth: 140
+    tier: 2
+    icon: {fileID: 21300000, guid: beb852849bb5244a1aa85ae5d62fab7f, type: 3}
+    armor: 2
     shieldLevel: 0
     maxShieldLevel: 5
     shieldHealthBonus: 40
-    damage: 0
-    attackRange: 0
-    fireRate: 1
-    missChance: 0
+    damage: 22
+    attackRange: 3.2
+    fireRate: 1.15
+    missChance: 12
     magazineCapacity: 10
-    reloadDuration: 1.5
-    projectilePrefab: {fileID: 0}
-    projectileSpeed: 10
-    knockbackDistance: 50
-    stunDuration: 0
+    reloadDuration: 2
+    projectilePrefab: {fileID: 1000000000000000, guid: 8f029314eb2546208a38b1d989cb2184, type: 3}
+    projectileSpeed: 1450
+    knockbackDistance: 55
+    stunDuration: 0.1
     slowFactor: 1
     slowDuration: 0
     areaRadius: 0
     pierceCount: 0
     bulletSprite: {fileID: 0}
     bulletColor: {r: 1, g: 1, b: 1, a: 1}
-    selectionOutlineColor: {r: 0.22, g: 0.95, b: 0.75, a: 1}
+    selectionOutlineColor: {r: 0.2, g: 0.78, b: 1, a: 1}
     outlineOpacity: 0.9
     outlineWidth: 0.03
     upgradeData: {fileID: 0}
+    towerPrefab: {fileID: 5217012887295852529}
+    buyCurrency: 115
+    unlockLevel: 1
+    unlockWave: 3
+    buyPoolWeight: 0.75
+    maxUpgradeLevel: 5
+    baseUpgradeCurrency: 65
+    upgradeCostMultiplier: 1.5
+    damageMultiplier: 1.18
+    attackSpeedMultiplier: 1.08
+    rangeMultiplier: 1.05
+    healthMultiplier: 1.15
   healthController: {fileID: 4191343581954053766}
   combatController: {fileID: 2016591667541642725}
   movementController: {fileID: 4204406742076704886}
@@ -210,6 +222,7 @@ MonoBehaviour:
   showRangeGizmo: 0
   onlyFireInActiveSlot: 0
   requireTargetInRange: 0
+  attackRangeToPixelScale: 330
   enemyLayer:
     serializedVersion: 2
     m_Bits: 4294967295

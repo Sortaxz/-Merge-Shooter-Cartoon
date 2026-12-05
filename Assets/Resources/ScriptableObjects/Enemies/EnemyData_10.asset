@@ -17,13 +17,17 @@ MonoBehaviour:
     entityName: Dragon Overlord
     maxHealth: 2400
     currentHealth: 2400
+    tier: 10
+    isBoss: 1
     armor: 40
-    blockChance: 15.0
-    moveSpeed: 1.0
+    blockChance: 15
+    moveSpeed: 1
     damage: 220
     attackRange: 4.5
     fireRate: 1.1
     magazineCapacity: 10
     reloadDuration: 2.2
-    goldReward: 500
+    goldReward: 600
     scoreReward: 3000
+    gemDropChance: 50
+    gemReward: 2

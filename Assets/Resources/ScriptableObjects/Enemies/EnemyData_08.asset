@@ -17,13 +17,17 @@ MonoBehaviour:
     entityName: Berserker Chieftain
     maxHealth: 900
     currentHealth: 900
+    tier: 8
+    isBoss: 0
     armor: 18
-    blockChance: 12.0
+    blockChance: 12
     moveSpeed: 2.1
     damage: 95
-    attackRange: 3.0
+    attackRange: 3
     fireRate: 1.2
     magazineCapacity: 8
-    reloadDuration: 2.0
-    goldReward: 210
+    reloadDuration: 2
+    goldReward: 240
     scoreReward: 1050
+    gemDropChance: 12
+    gemReward: 1

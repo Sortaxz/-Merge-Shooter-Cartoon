@@ -100,7 +100,65 @@ namespace Game.Data
         [Tooltip("Kulenin seviye atlama sınırlarını, hangi seviyelerin upgrade alacağını ve seviye başı bonus statları tutan veri şablonu.")]
         [SerializeField] private TowerUpgradeData upgradeData;
 
+        [Header("Satın Alma & Dağıtım (Shop & Unlock Configuration)")]
+        [Tooltip("Bu kule satın alındığında sahneye yerleştirilecek kule prefabı.")]
+        [SerializeField] private GameObject towerPrefab;
+
+        [Tooltip("Kulenin satın alma maliyeti (BuyBtn fiyatı).")]
+        [Min(0)]
+        [SerializeField] private int buyCurrency = 50;
+
+        [Tooltip("Kulenin satın alma havuzunda açılacağı minimum bölüm (Level) numarası.")]
+        [Min(1)]
+        [SerializeField] private int unlockLevel = 1;
+
+        [Tooltip("Kulenin satın alma havuzunda açılacağı minimum düşman dalgası (Wave) numarası.")]
+        [Min(1)]
+        [SerializeField] private int unlockWave = 1;
+
+        [Tooltip("Satın alma havuzunda bu kulenin seçilme ağırlığı (0 ise havuza girmez).")]
+        [Min(0f)]
+        [SerializeField] private float buyPoolWeight = 1f;
+
+        [Header("Dinamik Upgrade Ekonomi & Çarpanları")]
+        [Tooltip("UpgradeData atanmamışsa kullanılacak maksimum upgrade seviyesi.")]
+        [Min(1)]
+        [SerializeField] private int maxUpgradeLevel = 5;
+
+        [Tooltip("İlk upgrade için gereken taban altın maliyeti.")]
+        [Min(0)]
+        [SerializeField] private int baseUpgradeCurrency = 40;
+
+        [Tooltip("Her upgrade seviyesinde maliyet artış çarpanı: baseUpgradeCurrency * Pow(multiplier, level - 1).")]
+        [Min(1f)]
+        [SerializeField] private float upgradeCostMultiplier = 1.5f;
+
+        [Tooltip("Her upgrade seviyesinde hasar artış çarpanı (Örn: 1.18 = seviye başı %18 artış).")]
+        [Min(1f)]
+        [SerializeField] private float damageMultiplier = 1.18f;
+
+        [Tooltip("Her upgrade seviyesinde saldırı hızı (FireRate) artış çarpanı (Örn: 1.08 = seviye başı %8 artış).")]
+        [Min(1f)]
+        [SerializeField] private float attackSpeedMultiplier = 1.08f;
+
+        [Tooltip("Her upgrade seviyesinde menzil artış çarpanı (Örn: 1.05 = seviye başı %5 artış).")]
+        [Min(1f)]
+        [SerializeField] private float rangeMultiplier = 1.05f;
+
+        [Tooltip("Her upgrade seviyesinde maksimum can artış çarpanı (Örn: 1.15 = seviye başı %15 artış).")]
+        [Min(1f)]
+        [SerializeField] private float healthMultiplier = 1.15f;
+
         #region Properties
+        /// <summary>
+        /// BaseData.Id ile senkronize kule kimliği.
+        /// </summary>
+        public string TowerID
+        {
+            get => Id;
+            set => Id = value;
+        }
+
         /// <summary>
         /// Kulenin arayüzde oyuncuya görünecek adını temsil eder (BaseData.EntityName ile senkronize).
         /// </summary>
@@ -275,6 +333,123 @@ namespace Game.Data
         {
             get => upgradeData;
             set => upgradeData = value;
+        }
+
+        public GameObject TowerPrefab
+        {
+            get => towerPrefab;
+            set => towerPrefab = value;
+        }
+
+        public int BuyCurrency
+        {
+            get => Mathf.Max(0, buyCurrency);
+            set => buyCurrency = Mathf.Max(0, value);
+        }
+
+        public int UnlockLevel
+        {
+            get => Mathf.Max(1, unlockLevel);
+            set => unlockLevel = Mathf.Max(1, value);
+        }
+
+        public int UnlockWave
+        {
+            get => Mathf.Max(1, unlockWave);
+            set => unlockWave = Mathf.Max(1, value);
+        }
+
+        public float BuyPoolWeight
+        {
+            get => Mathf.Max(0f, buyPoolWeight);
+            set => buyPoolWeight = Mathf.Max(0f, value);
+        }
+
+        public int MaxUpgradeLevel
+        {
+            get => upgradeData != null ? upgradeData.MaxUpgradeLevel : Mathf.Max(1, maxUpgradeLevel);
+            set => maxUpgradeLevel = Mathf.Max(1, value);
+        }
+
+        public int ConfiguredMaxUpgradeLevel => Mathf.Max(1, maxUpgradeLevel);
+
+        public int BaseUpgradeCurrency
+        {
+            get => Mathf.Max(0, baseUpgradeCurrency);
+            set => baseUpgradeCurrency = Mathf.Max(0, value);
+        }
+
+        public float UpgradeCostMultiplier
+        {
+            get => Mathf.Max(1f, upgradeCostMultiplier);
+            set => upgradeCostMultiplier = Mathf.Max(1f, value);
+        }
+
+        public float BaseDamage => damage;
+        public float BaseAttackSpeed => fireRate;
+        public float BaseRange => attackRange;
+
+        public float DamageMultiplier
+        {
+            get => damageMultiplier > 1f ? damageMultiplier : 1.18f;
+            set => damageMultiplier = Mathf.Max(1f, value);
+        }
+
+        public float AttackSpeedMultiplier
+        {
+            get => attackSpeedMultiplier > 1f ? attackSpeedMultiplier : 1.08f;
+            set => attackSpeedMultiplier = Mathf.Max(1f, value);
+        }
+
+        public float RangeMultiplier
+        {
+            get => rangeMultiplier > 1f ? rangeMultiplier : 1.05f;
+            set => rangeMultiplier = Mathf.Max(1f, value);
+        }
+
+        public float HealthMultiplier
+        {
+            get => healthMultiplier > 1f ? healthMultiplier : 1.15f;
+            set => healthMultiplier = Mathf.Max(1f, value);
+        }
+
+        /// <summary>
+        /// Belirtilen mevcut upgrade seviyesi için bir sonraki yükseltme maliyetini hesaplar.
+        /// TowerUpgradeData üzerinde özel maliyet tanımlıysa öncelikli olarak onu kullanır.
+        /// </summary>
+        public int CalculateUpgradeCost(int currentUpgradeLevel)
+        {
+            int nextLevel = currentUpgradeLevel + 1;
+            if (nextLevel > MaxUpgradeLevel)
+                return 0;
+
+            if (upgradeData != null)
+            {
+                int configuredCost = upgradeData.GetUpgradeCost(nextLevel);
+                if (configuredCost > 0)
+                    return configuredCost;
+            }
+
+            int safeBase = baseUpgradeCurrency > 0 ? baseUpgradeCurrency : Mathf.RoundToInt(35 * Mathf.Pow(1.7f, Mathf.Max(0, tier - 1)));
+            float safeMult = upgradeCostMultiplier > 1f ? upgradeCostMultiplier : 1.5f;
+            int exponent = Mathf.Max(0, currentUpgradeLevel - 1);
+            float rawCost = safeBase * Mathf.Pow(safeMult, exponent);
+            return Mathf.Max(1, Mathf.RoundToInt(rawCost));
+        }
+
+        /// <summary>
+        /// Verilen level ve wave bilgisine göre bu kulenin satın alma havuzu için kilidinin açık olup olmadığını döner.
+        /// Daha önce açılmış kuleler sonraki levellerde her zaman açık kalır.
+        /// </summary>
+        public bool IsUnlockedFor(int levelNumber, int waveNumber)
+        {
+            if (levelNumber > UnlockLevel)
+                return true;
+
+            if (levelNumber == UnlockLevel)
+                return waveNumber >= UnlockWave;
+
+            return false;
         }
         #endregion
 

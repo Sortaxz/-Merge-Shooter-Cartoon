@@ -48,6 +48,7 @@ namespace Game
         private Material _instanceDissolveMat;
         private GameObject _healthBarRoot;
         private Image _fxRenderer;
+        private bool _rewardGranted = false;
 
         private void Awake()
         {
@@ -87,6 +88,7 @@ namespace Game
         public void Initialize(Enemy parentEnemy)
         {
             enemy = parentEnemy;
+            _rewardGranted = false;
             if (enemyImage != null)
             {
                 _originalColor = enemyImage.color;
@@ -341,6 +343,8 @@ namespace Game
 
         private void HandleDeath()
         {
+            GrantDeathRewardsImmediate();
+
             if (_deathCoroutine != null)
                 return;
 
@@ -354,17 +358,43 @@ namespace Game
             }
         }
 
+        private void GrantDeathRewardsImmediate()
+        {
+            if (_rewardGranted || enemy == null || enemy.Data == null)
+                return;
+
+            _rewardGranted = true;
+
+            int baseGold = enemy.Data.GoldReward;
+            int gold = (GameManager.Instance != null && GameManager.Instance.EconomySettings != null)
+                ? GameManager.Instance.EconomySettings.CalculateEnemyKillGold(baseGold)
+                : baseGold;
+
+            int gems = 0;
+            if (enemy.Data.GemDropChance > 0f && UnityEngine.Random.Range(0f, 100f) <= enemy.Data.GemDropChance)
+            {
+                gems = Mathf.Max(1, enemy.Data.GemReward);
+            }
+
+            if (CurrencyManager.Instance != null)
+            {
+                if (gold > 0) CurrencyManager.Instance.AddGold(gold, false);
+                if (gems > 0) CurrencyManager.Instance.AddGems(gems, false);
+            }
+
+            if (RewardVFXManager.Instance != null)
+            {
+                RewardVFXManager.Instance.ShowTopBarRewardPopup(gold, gems);
+            }
+        }
+
         private IEnumerator DeathAnimationCoroutine()
         {
             // 1. Collider ve can barını kapat
             if (enemyCollider != null) enemyCollider.enabled = false;
             if (_healthBarRoot != null) _healthBarRoot.SetActive(false);
 
-            // 2. Ödül parçacıklarını ve uçuş efektini tetikle
-            if (RewardVFXManager.Instance != null && enemy != null)
-            {
-                RewardVFXManager.Instance.SpawnLootFromEnemy(enemy);
-            }
+            // 2. Ödül artık ölüm anında anında kasaya işlenir (bkz. GrantDeathRewardsImmediate)
 
             // 3. Dissolve Shader Efekti Başlat
             if (useDissolveEffect && enemyImage != null && enemyImage.gameObject.activeInHierarchy)
@@ -457,18 +487,10 @@ namespace Game
 
         private void FinishDeath()
         {
-            // Ödül dağıtımı (Fallback: RewardVFXManager sahnede yoksa ödülü doğrudan kasaya aktar)
+            GrantDeathRewardsImmediate();
+
             if (enemy != null && enemy.Data != null)
             {
-                if (RewardVFXManager.Instance == null && CurrencyManager.Instance != null)
-                {
-                    CurrencyManager.Instance.AddGold(enemy.Data.GoldReward);
-                    if (enemy.Data.GemDropChance > 0f && UnityEngine.Random.Range(0f, 100f) <= enemy.Data.GemDropChance)
-                    {
-                        CurrencyManager.Instance.AddGems(enemy.Data.GemReward);
-                    }
-                }
-
                 Debug.Log($"[{nameof(EnemyVisualController)}] {enemy.Data.EnemyName} öldü! Kazanılan Ödül: +{enemy.Data.GoldReward} Altın, +{enemy.Data.ScoreReward} Skor.");
             }
 

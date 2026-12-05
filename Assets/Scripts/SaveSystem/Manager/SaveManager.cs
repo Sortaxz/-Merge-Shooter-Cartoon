@@ -100,6 +100,9 @@ namespace SaveSystem
             }
         }
 
+        private bool _isSaving = false;
+        private bool _pendingSaveRequested = false;
+
         public async Task SaveGameAsync()
         {
             if (!_isLoaded || CurrentPlayerData == null || _saveSystem == null)
@@ -108,34 +111,61 @@ namespace SaveSystem
                 return;
             }
 
-            Debug.Log("[SaveManager] Oyun kaydediliyor...");
-            if (_timeProvider != null)
+            if (_isSaving)
             {
-                try
-                {
-                    CurrentPlayerData.LastExitTime = await _timeProvider.GetCurrentUtcTimeAsync();
-                }
-                catch (System.Exception ex)
-                {
-                    Debug.LogWarning($"[SaveManager] Zaman sağlayıcısından saat alınamadı, yerel UTC kullanılıyor: {ex.Message}");
-                    CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
-                }
-            }
-            else
-            {
-                CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
+                _pendingSaveRequested = true;
+                return;
             }
 
-            bool success = await _saveSystem.SaveAsync(CurrentPlayerData);
-            
-            if (success)
-                Debug.Log("[SaveManager] Kayıt Başarılı!");
-            else
-                Debug.LogError("[SaveManager] Kayıt Başarısız!");
+            _isSaving = true;
+            try
+            {
+                do
+                {
+                    _pendingSaveRequested = false;
+
+                    // Kapanışta ağ gecikmesi yüzünden veri kaybı yaşamamak için önce yerel UTC ile hemen diske yaz.
+                    CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
+
+                    if (_timeProvider != null && Application.internetReachability != NetworkReachability.NotReachable)
+                    {
+                        try
+                        {
+                            Task<System.DateTime> timeTask = _timeProvider.GetCurrentUtcTimeAsync();
+                            Task completed = await Task.WhenAny(timeTask, Task.Delay(1500));
+                            if (completed == timeTask && !timeTask.IsFaulted && !timeTask.IsCanceled)
+                            {
+                                CurrentPlayerData.LastExitTime = await timeTask;
+                            }
+                        }
+                        catch (System.Exception ex)
+                        {
+                            Debug.LogWarning($"[SaveManager] Zaman sağlayıcısından saat alınamadı, yerel UTC kullanılıyor: {ex.Message}");
+                        }
+                    }
+
+                    bool success = await _saveSystem.SaveAsync(CurrentPlayerData);
+                    if (success)
+                        Debug.Log("[SaveManager] Kayıt Başarılı!");
+                    else
+                        Debug.LogError("[SaveManager] Kayıt Başarısız!");
+                }
+                while (_pendingSaveRequested);
+            }
+            finally
+            {
+                _isSaving = false;
+            }
         }
 
         private async void OnApplicationQuit()
         {
+            // Uygulama kapanırken ağ beklemeden senkron yerel kayıt garantisi
+            if (_isLoaded && CurrentPlayerData != null && _saveSystem != null)
+            {
+                CurrentPlayerData.LastExitTime = System.DateTime.UtcNow;
+                _saveSystem.Save(CurrentPlayerData);
+            }
             await SaveGameAsync();
         }
 

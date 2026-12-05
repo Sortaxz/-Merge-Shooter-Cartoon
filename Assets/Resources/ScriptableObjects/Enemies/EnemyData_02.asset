@@ -17,13 +17,17 @@ MonoBehaviour:
     entityName: Goblin Runner
     maxHealth: 95
     currentHealth: 95
+    tier: 2
+    isBoss: 0
     armor: 1
-    blockChance: 3.0
+    blockChance: 3
     moveSpeed: 2.6
     damage: 8
     attackRange: 1.5
-    fireRate: 1.0
+    fireRate: 1
     magazineCapacity: 4
     reloadDuration: 2.2
-    goldReward: 15
+    goldReward: 16
     scoreReward: 80
+    gemDropChance: 3
+    gemReward: 1

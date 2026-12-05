@@ -338,12 +338,12 @@ namespace Game.Editor
             soArea.FindProperty("shoppingWindow").objectReferenceValue = swObj;
             soArea.FindProperty("buyTowerBtn").objectReferenceValue = buyBtn;
             soArea.FindProperty("buyTowerPriceText").objectReferenceValue = buyTmp;
-            soArea.FindProperty("towerPrice").intValue = 2000;
+            soArea.FindProperty("towerPrice").intValue = 50;
             soArea.FindProperty("upgradeShieldBtn").objectReferenceValue = upBtn;
             soArea.FindProperty("upgradeShieldPriceText").objectReferenceValue = upTmp;
-            soArea.FindProperty("shieldPrice").intValue = 2300;
+            soArea.FindProperty("shieldPrice").intValue = 35;
             soArea.FindProperty("trashBtn").objectReferenceValue = trashBtn;
-            soArea.FindProperty("recycleRefundAmount").intValue = 1000;
+            soArea.FindProperty("recycleRefundAmount").intValue = 25;
             soArea.ApplyModifiedProperties();
 
             // 8. SettingsBtn (Ses İkonu) & AudioManager Kurulumu

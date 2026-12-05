@@ -33,6 +33,10 @@ namespace Game
         [Tooltip("Gameplay kule, düşman, pozisyon ve prefab verilerini barındıran ScriptableObject.")]
         [SerializeField] private GameplayData gameplayData;
 
+        [Header("Ekonomi Konfigürasyonu (Economy Settings)")]
+        [Tooltip("Merkezi kule satın alma, upgrade, dalga ve bölüm sonu ödül dengesi ScriptableObject'i.")]
+        [SerializeField] private EconomySettingsSO economySettings;
+
         [Header("Level Yönetimi (Level Manager & Database)")]
         [Tooltip("Seviye veritabanı ve seviye geçişlerini yöneten LevelManager bileşeni.")]
         [SerializeField] private LevelManager levelManager;
@@ -198,6 +202,11 @@ namespace Game
         public static event Action<LevelPerformanceResult> OnLevelPerformanceCalculated;
         public static event Action<GamePhase> OnPhaseChanged;
         public static event Action<bool> OnGamePauseToggled; // (isPaused)
+        public static event Action<int, int, bool> OnWaveChanged; // (currentWave, totalWaves, isBossWave)
+        public static event Action<int, int, bool> OnWaveCleared; // (clearedWave, totalWaves, isBossWave)
+        public static event Action<TowerDataSO, int> OnBuyOfferChanged; // (offerDataSO, effectivePrice)
+        public static event Action OnBoardSlotsChanged;
+        public static event Action<Tower> OnTowerUpgradedGlobal;
         #endregion
 
         #region Game Flow Pause / Resume State
@@ -248,6 +257,7 @@ namespace Game
         private float _combatDuration = 60f;
         private float _remainingCombatTime = 60f;
         private Coroutine _combatTimerCoroutine;
+        private bool _lowTimeOfferChecked = false;
 
         public int KilledEnemiesCount => _killedEnemiesCount;
         public float CombatDuration => _combatDuration;
@@ -274,6 +284,40 @@ namespace Game
                     return GameFactory.CreatedEnemies;
                 }
                 return Array.Empty<Enemy>();
+            }
+        }
+
+        public EconomySettingsSO EconomySettings
+        {
+            get
+            {
+                if (economySettings == null)
+                {
+                    economySettings = EconomySettingsSO.LoadDefault();
+                }
+                return economySettings;
+            }
+            set => economySettings = value;
+        }
+
+        private TowerDataSO _currentBuyOffer;
+        private int _purchasesInCurrentLevel = 0;
+        private readonly Dictionary<int, int> _tierPurchaseCountsInLevel = new Dictionary<int, int>();
+        private bool _isBuyPurchaseInProgress = false;
+        private readonly List<TowerDataSO> _cachedTowerPool = new List<TowerDataSO>();
+
+        public TowerDataSO CurrentBuyOffer => _currentBuyOffer;
+        public int PurchasesInCurrentLevel => _purchasesInCurrentLevel;
+        public int CurrentBuyOfferPrice
+        {
+            get
+            {
+                if (_currentBuyOffer == null || _currentBuyOffer.Data == null)
+                    return 0;
+
+                int tier = Mathf.Max(1, _currentBuyOffer.Data.Tier);
+                _tierPurchaseCountsInLevel.TryGetValue(tier, out int tierCount);
+                return EconomySettings.CalculateEffectiveBuyPrice(_currentBuyOffer, _purchasesInCurrentLevel, tierCount);
             }
         }
 
@@ -379,6 +423,8 @@ namespace Game
             {
                 CreateEnemy();
             }
+
+            RollNextBuyOffer(allowSameAsCurrent: true);
         }
 
         /// <summary>
@@ -1122,7 +1168,8 @@ namespace Game
                 _combatDuration,
                 _remainingCombatTime,
                 _killedEnemiesCount,
-                TotalEnemiesCount
+                TotalEnemiesCount,
+                EconomySettings
             );
 
             if (CurrencyManager.Instance != null)
@@ -1136,7 +1183,7 @@ namespace Game
 
             if (RewardVFXManager.Instance != null)
             {
-                RewardVFXManager.Instance.SpawnLoot(Vector3.zero, result.TotalGoldReward, result.TotalGemReward > 0 ? 100f : 0f, result.TotalGemReward);
+                RewardVFXManager.Instance.ShowTopBarRewardPopup(result.TotalGoldReward, result.TotalGemReward);
             }
 
             VictoryPopupController vp = VictoryPopupUI;
@@ -1161,10 +1208,14 @@ namespace Game
             _isDefeated = false;
             _livingEnemies.Clear();
             _killedEnemiesCount = 0;
+            _purchasesInCurrentLevel = 0;
+            _tierPurchaseCountsInLevel.Clear();
+            CurrentWaveNumber = 1;
             ResetActiveSlotsAndRoads();
             ResetSequentialSpawnIndices();
             StopCombatTimerCoroutine();
             ClearAllEnemiesInScene();
+            ClearAllTowersInScene();
 
             if (defeatPopup != null) defeatPopup.HideDefeat();
             if (victoryPopup != null) victoryPopup.HideVictory();
@@ -1183,10 +1234,14 @@ namespace Game
             _isDefeated = false;
             _livingEnemies.Clear();
             _killedEnemiesCount = 0;
+            _purchasesInCurrentLevel = 0;
+            _tierPurchaseCountsInLevel.Clear();
+            CurrentWaveNumber = 1;
             ResetActiveSlotsAndRoads();
             ResetSequentialSpawnIndices();
             StopCombatTimerCoroutine();
             ClearAllEnemiesInScene();
+            ClearAllTowersInScene();
 
             if (defeatPopup != null) defeatPopup.HideDefeat();
             if (victoryPopup != null) victoryPopup.HideVictory();
@@ -1212,6 +1267,49 @@ namespace Game
                 {
                     SafeDestroy(enemies[i].gameObject);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Seviye geçişinde veya yeniden başlatmada sahnedeki tüm kuleleri temizler (altın bakiyesi korunur).
+        /// </summary>
+        public void ClearAllTowersInScene()
+        {
+            Tower.DeselectAll();
+
+            Tower[] towers = FindObjectsByType<Tower>(FindObjectsInactive.Include);
+            for (int i = 0; i < towers.Length; i++)
+            {
+                if (towers[i] != null)
+                {
+                    towers[i].transform.SetParent(null);
+                    SafeDestroy(towers[i].gameObject);
+                }
+            }
+
+            if (GameFactory != null)
+            {
+                GameFactory.ClearTowers(destroyGameObjects: false);
+            }
+
+            NotifyBoardSlotsChanged();
+        }
+
+        public void NotifyBoardSlotsChanged()
+        {
+            OnBoardSlotsChanged?.Invoke();
+        }
+
+        public void NotifyTowerUpgraded(Tower tower)
+        {
+            if (tower != null)
+            {
+                OnTowerUpgradedGlobal?.Invoke(tower);
+            }
+
+            if ((TotalWavesCount > 0 && CurrentWaveNumber >= TotalWavesCount) || _remainingCombatTime <= 15f)
+            {
+                EnsureAffordableOfferIfNeeded();
             }
         }
 
@@ -1327,12 +1425,7 @@ namespace Game
                 dataSO = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_01");
             }
 
-            GameObject prefab = GetTowerPrefab();
-            if (prefab == null)
-            {
-                prefab = towerPrefab != null ? towerPrefab : Resources.Load<GameObject>("Prefabs/Towers/Tower1_Prefab");
-            }
-
+            GameObject prefab = ResolveTowerPrefabForSO(dataSO);
             if (prefab == null)
             {
                 Debug.LogWarning($"[{nameof(GameManager)}] Kule prefabı bulunamadı!");
@@ -1342,7 +1435,12 @@ namespace Game
             Tower newTower = GameFactory.CreateTower(prefab, dataSO, emptySlot);
             if (newTower != null)
             {
+                if (newTower.MovementController != null)
+                {
+                    newTower.MovementController.SetCurrentSlot(emptySlot, animate: false, snapImmediate: true);
+                }
                 OnTowerSpawned?.Invoke(newTower);
+                NotifyBoardSlotsChanged();
             }
             return newTower;
         }
@@ -1663,6 +1761,11 @@ namespace Game
 
             Debug.Log($"[{nameof(GameManager)}] Gameplay başlatılıyor: {gameplayData.GameplayId}");
 
+            _purchasesInCurrentLevel = 0;
+            _tierPurchaseCountsInLevel.Clear();
+            CurrentWaveNumber = 1;
+            TotalWavesCount = gameplayData.WaveCount > 0 ? gameplayData.WaveCount : Mathf.Clamp(Mathf.CeilToInt(TotalEnemiesCount / 4f), 2, 8);
+
             // UI panellerini seviye verileriyle (süre ve düşman hedefi) anında eşitle
             _combatDuration = gameplayData.TimeLimit;
             _remainingCombatTime = _combatDuration;
@@ -1674,6 +1777,9 @@ namespace Game
             {
                 WaveProgressUIController.Instance.InitializeWave(currentLevelNumber, TotalEnemiesCount, currentLevelNumber % 5 == 0);
             }
+
+            RollNextBuyOffer(allowSameAsCurrent: true);
+            OnWaveChanged?.Invoke(CurrentWaveNumber, TotalWavesCount, currentLevelNumber % 5 == 0 && TotalWavesCount == 1);
 
             StartPreparationPhase();
         }
@@ -1764,6 +1870,7 @@ namespace Game
             _combatDuration = gameplayData != null ? gameplayData.TimeLimit : 60f;
             _remainingCombatTime = _combatDuration;
             _killedEnemiesCount = 0;
+            _lowTimeOfferChecked = false;
 
             if (LevelTimerController.Instance != null)
             {
@@ -1810,6 +1917,12 @@ namespace Game
                 if (LevelTimerController.Instance != null)
                 {
                     LevelTimerController.Instance.UpdateRemainingTime(_remainingCombatTime);
+                }
+
+                if (!_lowTimeOfferChecked && _remainingCombatTime <= 15f)
+                {
+                    _lowTimeOfferChecked = true;
+                    EnsureAffordableOfferIfNeeded();
                 }
 
                 if (_remainingCombatTime <= 0f)
@@ -2151,19 +2264,38 @@ namespace Game
 
             while (enemiesSpawnedSoFar < targetTotalEnemies && CurrentPhase == GamePhase.Combat && _remainingCombatTime > 0f && !_isDefeated)
             {
+                int activeWave = CurrentWaveNumber;
                 int remainingToSpawn = targetTotalEnemies - enemiesSpawnedSoFar;
-                int remainingWaves = Mathf.Max(1, TotalWavesCount - CurrentWaveNumber + 1);
+                int remainingWaves = Mathf.Max(1, TotalWavesCount - activeWave + 1);
                 int waveSize = Mathf.Clamp(Mathf.CeilToInt((float)remainingToSpawn / remainingWaves), 2, 6);
                 if (waveSize > remainingToSpawn) waveSize = remainingToSpawn;
 
                 bool isFinalWave = (enemiesSpawnedSoFar + waveSize) >= targetTotalEnemies;
+                bool isBossWave = isFinalWave && (currentLevelNumber % 5 == 0);
 
                 if (WaveProgressUIController.Instance != null)
                 {
-                    WaveProgressUIController.Instance.SetWaveInfo(CurrentWaveNumber, TotalWavesCount, currentLevelNumber, isFinalWave);
+                    WaveProgressUIController.Instance.SetWaveInfo(activeWave, TotalWavesCount, currentLevelNumber, isFinalWave);
                 }
 
-                Debug.Log($"[{nameof(GameManager)}] DALGA {CurrentWaveNumber}/{TotalWavesCount} BAŞLADI! (Düşman Adedi: {waveSize}, Kalan: {remainingToSpawn})");
+                OnWaveChanged?.Invoke(activeWave, TotalWavesCount, isBossWave);
+
+                // Wave 1'de zaten SpawnFromGameplayData sırasında teklif seçildiyse tekrar değiştirme.
+                // Sonraki dalgalarda yeni bir Tier açıldıysa veya son dalga/düşük bakiye nedeniyle mevcut teklif alınamıyorsa alınabilir bir kule sun.
+                if (_currentBuyOffer == null)
+                {
+                    RollNextBuyOffer(allowSameAsCurrent: true);
+                }
+                else if (activeWave > 1)
+                {
+                    if (HasNewlyUnlockedTowerForWave(currentLevelNumber, activeWave))
+                    {
+                        RollNewlyUnlockedTowerForWave(currentLevelNumber, activeWave);
+                    }
+                    EnsureAffordableOfferIfNeeded();
+                }
+
+                Debug.Log($"[{nameof(GameManager)}] DALGA {activeWave}/{TotalWavesCount} BAŞLADI! (Düşman Adedi: {waveSize}, Kalan: {remainingToSpawn})");
 
                 List<Enemy> currentWaveLivingEnemies = new List<Enemy>();
 
@@ -2189,17 +2321,27 @@ namespace Game
                     yield return new WaitForSeconds(stagger);
                 }
 
-                CurrentWaveNumber++;
-
                 if (enemiesSpawnedSoFar >= targetTotalEnemies)
                 {
+                    // Son dalgadaki düşmanların temizlenmesini bekle ve dalga ödülünü ver
+                    while (CurrentPhase == GamePhase.Combat && _remainingCombatTime > 0f && !_isDefeated)
+                    {
+                        _livingEnemies.RemoveAll(e => e == null || !e.gameObject.activeInHierarchy || (e.HealthController != null && e.HealthController.IsDead));
+                        if (_livingEnemies.Count == 0)
+                        {
+                            GrantWaveClearReward(activeWave, TotalWavesCount, isBossWave);
+                            break;
+                        }
+                        yield return new WaitForSeconds(0.2f);
+                    }
                     break;
                 }
 
                 // Dalgadan sonraki bekleme:
-                // Dalgadaki tüm düşmanlar öldürülürse taktiksel nefes alma süresi (2.5s) sonrası yeni dalga başlar!
+                // Dalgadaki tüm düşmanlar öldürülürse ödül verilir ve taktiksel nefes alma süresi (2.5s) sonrası yeni dalga başlar!
                 // Öldürülmezse waveInterval (8s) dolduğunda yeni dalga baskı kurmak için gelir.
                 float waitTimer = 0f;
+                bool waveRewardGranted = false;
                 while (waitTimer < waveInterval && CurrentPhase == GamePhase.Combat && _remainingCombatTime > 0f && !_isDefeated)
                 {
                     bool anyAliveInWave = false;
@@ -2215,6 +2357,11 @@ namespace Game
 
                     if (!anyAliveInWave)
                     {
+                        if (!waveRewardGranted)
+                        {
+                            waveRewardGranted = true;
+                            GrantWaveClearReward(activeWave, TotalWavesCount, isBossWave);
+                        }
                         yield return new WaitForSeconds(earlyClearGracePeriod);
                         break;
                     }
@@ -2222,6 +2369,8 @@ namespace Game
                     yield return new WaitForSeconds(0.2f);
                     waitTimer += 0.2f;
                 }
+
+                CurrentWaveNumber = Mathf.Min(TotalWavesCount, activeWave + 1);
             }
 
             _currentEnemyIndex = enemiesSpawnedSoFar;
@@ -2263,10 +2412,15 @@ namespace Game
 
             int currentTier = source.Data != null ? source.Data.Tier : 1;
             int nextTier = currentTier + 1;
+            int srcUpgradeLevel = source.UpgradeController != null ? source.UpgradeController.CurrentUpgradeLevel : 1;
+            int tgtUpgradeLevel = target.UpgradeController != null ? target.UpgradeController.CurrentUpgradeLevel : 1;
+            int mergedUpgradeLevel = EconomySettings != null
+                ? EconomySettings.CalculateMergedUpgradeLevel(srcUpgradeLevel, tgtUpgradeLevel)
+                : 1;
 
             Transform targetSlot = target.MovementController != null ? target.MovementController.CurrentSlot : target.transform.parent;
 
-            Debug.Log($"[{nameof(GameManager)}] Merge işlemi uygulanıyor: Tier {currentTier} + Tier {currentTier} -> Tier {nextTier} @ Slot: {(targetSlot != null ? targetSlot.name : "Yok")}");
+            Debug.Log($"[{nameof(GameManager)}] Merge işlemi uygulanıyor: Tier {currentTier} (Lv.{srcUpgradeLevel}) + Tier {currentTier} (Lv.{tgtUpgradeLevel}) -> Tier {nextTier} (Lv.{mergedUpgradeLevel}) @ Slot: {(targetSlot != null ? targetSlot.name : "Yok")}");
 
             // Üst seviye için TowerDataSO ve Prefab bulma
             TowerDataSO nextDataSO = null;
@@ -2293,6 +2447,11 @@ namespace Game
                 nextDataSO = Resources.Load<TowerDataSO>($"ScriptableObjects/Towers/TowerData_{nextTier:D2}");
             }
 
+            if (nextPrefab == null && nextDataSO != null && nextDataSO.TowerPrefab != null)
+            {
+                nextPrefab = nextDataSO.TowerPrefab;
+            }
+
             if (nextPrefab == null)
             {
                 nextPrefab = Resources.Load<GameObject>($"Prefabs/Towers/Tower{nextTier}_Prefab");
@@ -2303,7 +2462,15 @@ namespace Game
                 nextPrefab = GetTowerPrefab();
             }
 
-            // Eski kuleleri sahneden ve factory listesinden temizle
+            // Eski kuleleri sahneden ve factory listesinden temizle (slot hemen boşalsın diye parent ayır)
+            if (Tower.SelectedTower == source || Tower.SelectedTower == target)
+            {
+                Tower.DeselectAll();
+            }
+            source.transform.SetParent(null);
+            source.gameObject.SetActive(false);
+            target.transform.SetParent(null);
+            target.gameObject.SetActive(false);
             SafeDestroy(source.gameObject);
             SafeDestroy(target.gameObject);
 
@@ -2316,12 +2483,544 @@ namespace Game
                     mergedTower.MovementController.SetCurrentSlot(targetSlot, animate: false, snapImmediate: true);
                 }
 
+                if (mergedUpgradeLevel > 1 && mergedTower.UpgradeController != null)
+                {
+                    mergedTower.UpgradeController.ApplyUpgradeToLevel(mergedUpgradeLevel);
+                }
+
                 OnTowerSpawned?.Invoke(mergedTower);
-                Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}) oluşturuldu!");
+                NotifyBoardSlotsChanged();
+                Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}, Upgrade Lv.{mergedTower.UpgradeLevel}) oluşturuldu!");
             }
 
             return mergedTower;
         }
+        #endregion
+
+        #region Centralized Tower Buy Pool & Wave Rewards
+        /// <summary>
+        /// Wave temizlendiğinde EconomySettingsSO üzerinden dengelenmiş ödül verir.
+        /// </summary>
+        private void GrantWaveClearReward(int waveNumber, int totalWaves, bool isBossWave)
+        {
+            int reward = EconomySettings != null
+                ? EconomySettings.CalculateWaveClearReward(currentLevelNumber, waveNumber, totalWaves, isBossWave)
+                : 25;
+
+            if (reward > 0 && CurrencyManager.Instance != null)
+            {
+                CurrencyManager.Instance.AddGold(reward, false);
+                if (RewardVFXManager.Instance != null)
+                {
+                    RewardVFXManager.Instance.ShowTopBarRewardPopup(reward, 0);
+                }
+                Debug.Log($"[{nameof(GameManager)}] Dalga {waveNumber}/{totalWaves} temizlendi! Ödül: +{reward} Altın {(isBossWave ? "(BOSS 2x)" : "")}");
+            }
+
+            OnWaveCleared?.Invoke(waveNumber, totalWaves, isBossWave);
+        }
+
+        /// <summary>
+        /// Grid üzerindeki mevcut boş slot sayısını döner.
+        /// </summary>
+        public int GetEmptyGridSlotCount()
+        {
+            if (gridSlots == null || gridSlots.Length == 0)
+            {
+                InitializeGridSlots();
+            }
+
+            if (gridSlots == null) return 0;
+
+            int count = 0;
+            for (int i = 0; i < gridSlots.Length; i++)
+            {
+                if (gridSlots[i] != null && IsSlotEmpty(gridSlots[i]))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>
+        /// Satın alınacak TowerDataSO için geçerli prefabı çözümler.
+        /// </summary>
+        public GameObject ResolveTowerPrefabForSO(TowerDataSO dataSO)
+        {
+            if (dataSO != null && dataSO.TowerPrefab != null)
+                return dataSO.TowerPrefab;
+
+            if (dataSO != null && dataSO.Data != null)
+            {
+                GameObject byTier = Resources.Load<GameObject>($"Prefabs/Towers/Tower{dataSO.Data.Tier}_Prefab");
+                if (byTier != null) return byTier;
+            }
+
+            GameObject fallback = GetTowerPrefab();
+            if (fallback == null)
+            {
+                fallback = Resources.Load<GameObject>("Prefabs/Towers/Tower1_Prefab");
+            }
+            return fallback;
+        }
+
+        /// <summary>
+        /// Mevcut level ve wave bilgisine göre açılmış tüm geçerli kule seçeneklerini döner.
+        /// Havuz boş kalırsa güvenli fallback seçeneği sağlar.
+        /// </summary>
+        public List<TowerDataSO> GetAvailableBuyPool(int levelNumber, int waveNumber)
+        {
+            List<TowerDataSO> pool = new List<TowerDataSO>();
+            IReadOnlyList<TowerDataSO> configured = EconomySettings != null ? EconomySettings.TowerBuyPool : null;
+
+            _cachedTowerPool.Clear();
+            if (configured != null && configured.Count > 0)
+            {
+                for (int i = 0; i < configured.Count; i++)
+                {
+                    if (configured[i] != null) _cachedTowerPool.Add(configured[i]);
+                }
+            }
+            else
+            {
+                TowerDataSO[] loaded = Resources.LoadAll<TowerDataSO>("ScriptableObjects/Towers");
+                if (loaded != null && loaded.Length > 0)
+                {
+                    Array.Sort(loaded, (a, b) => (a?.Tier ?? 99).CompareTo(b?.Tier ?? 99));
+                    _cachedTowerPool.AddRange(loaded);
+                }
+            }
+
+            for (int i = 0; i < _cachedTowerPool.Count; i++)
+            {
+                TowerDataSO so = _cachedTowerPool[i];
+                if (so == null || so.Data == null) continue;
+                if (so.BuyPoolWeight <= 0f) continue;
+                if (!so.IsUnlockedFor(levelNumber, waveNumber)) continue;
+                if (ResolveTowerPrefabForSO(so) == null) continue;
+
+                pool.Add(so);
+            }
+
+            // Fallback: Açık kule yoksa en düşük Tier'lı geçerli kuleyi veya GameplayData varsayılanını ekle
+            if (pool.Count == 0)
+            {
+                TowerDataSO fallbackSO = null;
+                int lowestTier = int.MaxValue;
+                for (int i = 0; i < _cachedTowerPool.Count; i++)
+                {
+                    TowerDataSO so = _cachedTowerPool[i];
+                    if (so != null && so.Data != null && ResolveTowerPrefabForSO(so) != null && so.Tier < lowestTier)
+                    {
+                        lowestTier = so.Tier;
+                        fallbackSO = so;
+                    }
+                }
+
+                if (fallbackSO == null && gameplayData != null && gameplayData.DefaultTowerDataSO != null)
+                {
+                    fallbackSO = gameplayData.DefaultTowerDataSO;
+                }
+
+                if (fallbackSO == null)
+                {
+                    fallbackSO = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_01");
+                }
+
+                if (fallbackSO != null)
+                {
+                    pool.Add(fallbackSO);
+                }
+            }
+
+            return pool;
+        }
+
+        /// <summary>
+        /// Level, Wave, Anti-Repeat ve Anti-Deadlock kurallarına göre bir sonraki kule satın alma teklifini belirler.
+        /// </summary>
+        public TowerDataSO RollNextBuyOffer(bool allowSameAsCurrent = false)
+        {
+            List<TowerDataSO> pool = GetAvailableBuyPool(currentLevelNumber, Mathf.Max(1, CurrentWaveNumber));
+            if (pool.Count == 0)
+            {
+                _currentBuyOffer = null;
+                OnBuyOfferChanged?.Invoke(null, 0);
+                return null;
+            }
+
+            bool preventRepeat = !allowSameAsCurrent && (EconomySettings == null || EconomySettings.PreventConsecutiveRepeat);
+            int emptySlots = GetEmptyGridSlotCount();
+            int deadlockThreshold = EconomySettings != null ? EconomySettings.AntiDeadlockEmptySlotThreshold : 2;
+            float deadlockBoost = EconomySettings != null ? EconomySettings.AntiDeadlockMatchBoost : 3f;
+            bool isAntiDeadlock = emptySlots <= deadlockThreshold;
+
+            HashSet<int> boardTiers = isAntiDeadlock ? CollectBoardTowerTiers() : null;
+            bool isBossOrFinalWave = (currentLevelNumber % 5 == 0) || (TotalWavesCount > 1 && CurrentWaveNumber >= TotalWavesCount);
+            int currentGold = CurrencyManager.Instance != null ? CurrencyManager.Instance.CurrentGold : int.MaxValue;
+
+            // En az bir adet oyuncunun şu an veya çok yakında alabileceği teklif var mı?
+            bool hasAffordableOption = false;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                TowerDataSO so = pool[i];
+                if (so == null || so.Data == null) continue;
+                int tier = Mathf.Max(1, so.Data.Tier);
+                _tierPurchaseCountsInLevel.TryGetValue(tier, out int tierCount);
+                int price = EconomySettings.CalculateEffectiveBuyPrice(so, _purchasesInCurrentLevel, tierCount);
+                if (price <= currentGold)
+                {
+                    hasAffordableOption = true;
+                    break;
+                }
+            }
+
+            float totalWeight = 0f;
+            float[] weights = new float[pool.Count];
+
+            for (int i = 0; i < pool.Count; i++)
+            {
+                TowerDataSO so = pool[i];
+                float w = Mathf.Max(0.01f, so.BuyPoolWeight);
+
+                if (preventRepeat && pool.Count > 1 && so == _currentBuyOffer)
+                {
+                    w = 0f;
+                }
+                else
+                {
+                    int tier = Mathf.Max(1, so.Data.Tier);
+                    _tierPurchaseCountsInLevel.TryGetValue(tier, out int tierCount);
+                    int price = EconomySettings.CalculateEffectiveBuyPrice(so, _purchasesInCurrentLevel, tierCount);
+
+                    if (isBossOrFinalWave && so.Tier > 1)
+                    {
+                        w *= 1f + (0.15f * so.Tier);
+                    }
+
+                    if (isAntiDeadlock && boardTiers != null && boardTiers.Contains(so.Tier))
+                    {
+                        w *= deadlockBoost;
+                    }
+
+                    // Oyuncuyu alamayacağı pahalı kuleye kilitlememek için: alınabilir kule varsa ulaşılamaz Tier'a 0 ağırlık ver
+                    if (CurrencyManager.Instance != null)
+                    {
+                        if (price <= currentGold)
+                        {
+                            w *= 2.2f;
+                        }
+                        else if (hasAffordableOption)
+                        {
+                            w = 0f;
+                        }
+                    }
+                }
+
+                weights[i] = w;
+                totalWeight += w;
+            }
+
+            // Eğer tek alınabilir kule preventRepeat yüzünden sıfırlandıysa yine alınabilir olanı seç
+            if (totalWeight <= 0f && hasAffordableOption && CurrencyManager.Instance != null)
+            {
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    TowerDataSO so = pool[i];
+                    if (so == null || so.Data == null) continue;
+                    int tier = Mathf.Max(1, so.Data.Tier);
+                    _tierPurchaseCountsInLevel.TryGetValue(tier, out int tierCount);
+                    int price = EconomySettings.CalculateEffectiveBuyPrice(so, _purchasesInCurrentLevel, tierCount);
+                    if (price <= currentGold)
+                    {
+                        weights[i] = Mathf.Max(0.01f, so.BuyPoolWeight);
+                        totalWeight += weights[i];
+                    }
+                }
+            }
+
+            TowerDataSO selected = pool[0];
+            if (totalWeight > 0f)
+            {
+                float roll = UnityEngine.Random.Range(0f, totalWeight);
+                float cumulative = 0f;
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    cumulative += weights[i];
+                    if (roll <= cumulative)
+                    {
+                        selected = pool[i];
+                        break;
+                    }
+                }
+            }
+
+            _currentBuyOffer = selected;
+            OnBuyOfferChanged?.Invoke(_currentBuyOffer, CurrentBuyOfferPrice);
+            return _currentBuyOffer;
+        }
+
+        private bool HasNewlyUnlockedTowerForWave(int levelNumber, int waveNumber)
+        {
+            List<TowerDataSO> pool = GetAvailableBuyPool(levelNumber, waveNumber);
+            for (int i = 0; i < pool.Count; i++)
+            {
+                TowerDataSO so = pool[i];
+                if (so != null && so.UnlockLevel == levelNumber && so.UnlockWave == waveNumber)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void RollNewlyUnlockedTowerForWave(int levelNumber, int waveNumber)
+        {
+            List<TowerDataSO> pool = GetAvailableBuyPool(levelNumber, waveNumber);
+            int currentGold = CurrencyManager.Instance != null ? CurrencyManager.Instance.CurrentGold : int.MaxValue;
+
+            for (int i = 0; i < pool.Count; i++)
+            {
+                TowerDataSO so = pool[i];
+                if (so != null && so.UnlockLevel == levelNumber && so.UnlockWave == waveNumber)
+                {
+                    int tier = Mathf.Max(1, so.Data.Tier);
+                    _tierPurchaseCountsInLevel.TryGetValue(tier, out int tierCount);
+                    int price = EconomySettings.CalculateEffectiveBuyPrice(so, _purchasesInCurrentLevel, tierCount);
+
+                    // Yalnızca oyuncu bu yeni açılan kuleyi alabilecek durumdaysa öne çıkar
+                    if (price <= currentGold)
+                    {
+                        _currentBuyOffer = so;
+                        OnBuyOfferChanged?.Invoke(_currentBuyOffer, CurrentBuyOfferPrice);
+                    }
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Mevcut teklif oyuncunun altınının üzerindeyse ve havuzda şu an alabileceği daha uygun bir kule varsa
+        /// oyuncuyu son dalgada veya zaman baskısında kilitlememek için alınabilir bir teklife geçirir.
+        /// </summary>
+        public void EnsureAffordableOfferIfNeeded()
+        {
+            if (CurrencyManager.Instance == null || _currentBuyOffer == null || _currentBuyOffer.Data == null)
+                return;
+
+            int currentGold = CurrencyManager.Instance.CurrentGold;
+            if (CurrentBuyOfferPrice <= currentGold)
+                return;
+
+            List<TowerDataSO> pool = GetAvailableBuyPool(currentLevelNumber, Mathf.Max(1, CurrentWaveNumber));
+            for (int i = 0; i < pool.Count; i++)
+            {
+                TowerDataSO so = pool[i];
+                if (so == null || so.Data == null) continue;
+                int tier = Mathf.Max(1, so.Data.Tier);
+                _tierPurchaseCountsInLevel.TryGetValue(tier, out int tierCount);
+                int price = EconomySettings.CalculateEffectiveBuyPrice(so, _purchasesInCurrentLevel, tierCount);
+                if (price <= currentGold)
+                {
+                    RollNextBuyOffer(allowSameAsCurrent: true);
+                    return;
+                }
+            }
+        }
+
+        private HashSet<int> CollectBoardTowerTiers()
+        {
+            HashSet<int> tiers = new HashSet<int>();
+            if (gridSlots != null)
+            {
+                for (int i = 0; i < gridSlots.Length; i++)
+                {
+                    Transform slot = gridSlots[i];
+                    if (slot == null) continue;
+                    Tower t = slot.GetComponentInChildren<Tower>();
+                    if (t != null && t.gameObject.activeInHierarchy && t.Data != null)
+                    {
+                        tiers.Add(t.Data.Tier);
+                    }
+                }
+            }
+            if (activeSlots != null)
+            {
+                for (int i = 0; i < activeSlots.Count; i++)
+                {
+                    Tower t = GetTowerAtActiveSlot(i);
+                    if (t != null && t.Data != null)
+                    {
+                        tiers.Add(t.Data.Tier);
+                    }
+                }
+            }
+            return tiers;
+        }
+
+        /// <summary>
+        /// Mevcut satın alma teklifinin satın alınıp alınamayacağını tüm koşullarıyla kontrol eder.
+        /// </summary>
+        public bool CanPurchaseCurrentOffer(out string failReason)
+        {
+            if (IsGamePaused || Time.timeScale <= 0f)
+            {
+                failReason = "Oyun duraklatılmış durumda.";
+                return false;
+            }
+
+            if (CurrentPhase == GamePhase.Defeat || CurrentPhase == GamePhase.Victory)
+            {
+                failReason = "Oyun sonu ekranında kule satın alınamaz.";
+                return false;
+            }
+
+            if (_currentBuyOffer == null || _currentBuyOffer.Data == null)
+            {
+                RollNextBuyOffer(allowSameAsCurrent: true);
+                if (_currentBuyOffer == null || _currentBuyOffer.Data == null)
+                {
+                    failReason = "Geçerli kule verisi bulunamadı.";
+                    return false;
+                }
+            }
+
+            if (!_currentBuyOffer.IsUnlockedFor(currentLevelNumber, Mathf.Max(1, CurrentWaveNumber)))
+            {
+                RollNextBuyOffer(allowSameAsCurrent: true);
+            }
+
+            if (ResolveTowerPrefabForSO(_currentBuyOffer) == null)
+            {
+                failReason = "Satın alınacak kule prefabı eksik.";
+                return false;
+            }
+
+            if (GetEmptyGridSlot() == null)
+            {
+                failReason = "Boş slot olmadığı için kule oluşturamazsınız.";
+                return false;
+            }
+
+            int price = CurrentBuyOfferPrice;
+            if (CurrencyManager.Instance != null && !CurrencyManager.Instance.HasEnoughGold(price))
+            {
+                failReason = $"Yetersiz Altın! (Gereken: {price})";
+                return false;
+            }
+
+            failReason = string.Empty;
+            return true;
+        }
+
+        /// <summary>
+        /// Mevcut kule teklifini doğrular, altını düşer, boş slota yerleştirir, yeni teklifi çeker ve çift tıklama koruması uygular.
+        /// </summary>
+        public bool TryPurchaseCurrentOffer(out Tower purchasedTower, out string failReason)
+        {
+            purchasedTower = null;
+
+            if (_isBuyPurchaseInProgress)
+            {
+                failReason = "Satın alma işlemi sürüyor.";
+                return false;
+            }
+
+            _isBuyPurchaseInProgress = true;
+            try
+            {
+                if (!CanPurchaseCurrentOffer(out failReason))
+                {
+                    return false;
+                }
+
+                Transform emptySlot = GetEmptyGridSlot();
+                if (emptySlot == null)
+                {
+                    failReason = "Boş slot olmadığı için kule oluşturamazsınız.";
+                    return false;
+                }
+
+                TowerDataSO offer = _currentBuyOffer;
+                GameObject prefab = ResolveTowerPrefabForSO(offer);
+                int price = CurrentBuyOfferPrice;
+
+                if (offer == null || offer.Data == null || prefab == null)
+                {
+                    failReason = "Geçersiz kule verisi veya prefab.";
+                    return false;
+                }
+
+                if (CurrencyManager.Instance != null && price > 0)
+                {
+                    if (!CurrencyManager.Instance.SpendGold(price, true))
+                    {
+                        failReason = $"Yetersiz Altın! (Gereken: {price})";
+                        return false;
+                    }
+                }
+
+                // Slotun hala boş olduğunu son kez garanti et
+                if (!IsSlotEmpty(emptySlot))
+                {
+                    emptySlot = GetEmptyGridSlot();
+                    if (emptySlot == null)
+                    {
+                        if (CurrencyManager.Instance != null && price > 0)
+                        {
+                            CurrencyManager.Instance.AddGold(price, true);
+                        }
+                        failReason = "Boş slot olmadığı için kule oluşturamazsınız.";
+                        return false;
+                    }
+                }
+
+                purchasedTower = GameFactory.CreateTower(prefab, offer, emptySlot);
+                if (purchasedTower == null)
+                {
+                    if (CurrencyManager.Instance != null && price > 0)
+                    {
+                        CurrencyManager.Instance.AddGold(price, true);
+                    }
+                    failReason = "Kule oluşturulamadı.";
+                    return false;
+                }
+
+                if (purchasedTower.MovementController != null)
+                {
+                    purchasedTower.MovementController.SetCurrentSlot(emptySlot, animate: false, snapImmediate: true);
+                }
+
+                _purchasesInCurrentLevel++;
+                int purchasedTier = Mathf.Max(1, offer.Data.Tier);
+                _tierPurchaseCountsInLevel.TryGetValue(purchasedTier, out int curTierCount);
+                _tierPurchaseCountsInLevel[purchasedTier] = curTierCount + 1;
+
+                OnTowerSpawned?.Invoke(purchasedTower);
+                NotifyBoardSlotsChanged();
+                RollNextBuyOffer(allowSameAsCurrent: false);
+
+                failReason = string.Empty;
+                return true;
+            }
+            finally
+            {
+                _isBuyPurchaseInProgress = false;
+            }
+        }
+
+        /// <summary>
+        /// Geri dönüştürülecek kulenin iade altın miktarını EconomySettings üzerinden hesaplar.
+        /// </summary>
+        public int GetTowerRecycleRefund(Tower tower)
+        {
+            if (tower == null) return 0;
+            return EconomySettings != null ? EconomySettings.CalculateRecycleRefund(tower.Data) : 25;
+        }
+        #endregion
+
+        #region Helpers
         public static void SafeDestroy(GameObject obj)
         {
             if (obj == null) return;

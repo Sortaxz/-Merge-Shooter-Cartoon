@@ -1,0 +1,102 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cb6fafa38315a42f88da3a66a78f0756, type: 3}
+  m_Name: EconomySettings
+  m_EditorClassIdentifier: Assembly-CSharp::Game.Data.EconomySettingsSO
+  startingGold: 250
+  startingGems: 10
+  towerBuyPool:
+  - {fileID: 11400000, guid: 53bc3c182237f47f8bf1bcfc56bea78f, type: 2}
+  - {fileID: 11400000, guid: 56bb0fc490c2549009b6ec02820a4ec8, type: 2}
+  - {fileID: 11400000, guid: 185f0fdb8f266444bbd0b0edc4a4a914, type: 2}
+  - {fileID: 11400000, guid: 3abd5521fef1d4027b8739fa4ec33191, type: 2}
+  - {fileID: 11400000, guid: 73230170a093241c5a18ebd1c663eda4, type: 2}
+  - {fileID: 11400000, guid: cd68d92cfbf4b4452a25ae359f889ab3, type: 2}
+  - {fileID: 11400000, guid: 3f767f30422d74df39c70a12eec14432, type: 2}
+  - {fileID: 11400000, guid: 96327f821eae249929592d0bb22cdb05, type: 2}
+  - {fileID: 11400000, guid: c503680b37f2c44669898d67cfcced01, type: 2}
+  - {fileID: 11400000, guid: 7636481dcd0f248118962a4bc8be7141, type: 2}
+  buyPriceInflationPerPurchase: 0.1
+  maxBuyInflationMultiplier: 2
+  preventConsecutiveRepeat: 1
+  antiDeadlockEmptySlotThreshold: 2
+  antiDeadlockMatchBoost: 3
+  useTierBalancedPricing: 1
+  tierOneBaseBuyPrice: 50
+  tierBuyGrowthMultiplier: 1.9
+  tierBalanceConfigs:
+  - tier: 1
+    baseBuyPrice: 50
+    tierPriceMultiplier: 1
+    tierInflationStep: 5
+    baseUpgradePrice: 35
+  - tier: 2
+    baseBuyPrice: 115
+    tierPriceMultiplier: 1
+    tierInflationStep: 9
+    baseUpgradePrice: 65
+  - tier: 3
+    baseBuyPrice: 240
+    tierPriceMultiplier: 1
+    tierInflationStep: 19
+    baseUpgradePrice: 120
+  - tier: 4
+    baseBuyPrice: 480
+    tierPriceMultiplier: 1
+    tierInflationStep: 38
+    baseUpgradePrice: 210
+  - tier: 5
+    baseBuyPrice: 900
+    tierPriceMultiplier: 1
+    tierInflationStep: 72
+    baseUpgradePrice: 360
+  - tier: 6
+    baseBuyPrice: 1650
+    tierPriceMultiplier: 1
+    tierInflationStep: 132
+    baseUpgradePrice: 600
+  - tier: 7
+    baseBuyPrice: 2900
+    tierPriceMultiplier: 1
+    tierInflationStep: 232
+    baseUpgradePrice: 980
+  - tier: 8
+    baseBuyPrice: 5000
+    tierPriceMultiplier: 1
+    tierInflationStep: 400
+    baseUpgradePrice: 1550
+  - tier: 9
+    baseBuyPrice: 8500
+    tierPriceMultiplier: 1
+    tierInflationStep: 680
+    baseUpgradePrice: 2400
+  - tier: 10
+    baseBuyPrice: 14000
+    tierPriceMultiplier: 1
+    tierInflationStep: 1120
+    baseUpgradePrice: 3800
+  defaultBaseUpgradeCurrency: 40
+  defaultUpgradeCostMultiplier: 1.5
+  mergeUpgradeCarryoverOffset: 1
+  recycleRefundRatio: 0.5
+  minimumRecycleRefund: 15
+  fallbackBaseTowerBuyPrice: 50
+  enemyKillGoldMultiplier: 1
+  baseWaveClearGold: 25
+  waveClearGoldPerLevel: 4
+  waveClearGoldPerWaveIndex: 5
+  bossWaveRewardMultiplier: 2
+  levelClearBaseGold: 45
+  levelClearGoldPerLevel: 12
+  laneBonusBaseGold: 8
+  laneBonusGoldPerLevel: 2
+  timeBonusPerRemainingSecond: 2

@@ -17,13 +17,17 @@ MonoBehaviour:
     entityName: Orc Guard
     maxHealth: 230
     currentHealth: 230
+    tier: 4
+    isBoss: 0
     armor: 6
-    blockChance: 10.0
+    blockChance: 10
     moveSpeed: 1.6
     damage: 20
-    attackRange: 2.0
+    attackRange: 2
     fireRate: 0.8
     magazineCapacity: 5
     reloadDuration: 2.4
-    goldReward: 40
+    goldReward: 42
     scoreReward: 200
+    gemDropChance: 5
+    gemReward: 1

@@ -17,8 +17,10 @@ MonoBehaviour:
     entityName: Goblin Scout
     maxHealth: 60
     currentHealth: 60
+    tier: 1
+    isBoss: 0
     armor: 0
-    blockChance: 0.0
+    blockChance: 0
     moveSpeed: 2.2
     damage: 5
     attackRange: 1.5
@@ -27,3 +29,5 @@ MonoBehaviour:
     reloadDuration: 2.5
     goldReward: 10
     scoreReward: 50
+    gemDropChance: 2
+    gemReward: 1
