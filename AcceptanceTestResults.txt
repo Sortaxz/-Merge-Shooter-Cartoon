@@ -1,4 +1,4 @@
-✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (47/47)
+✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (48/48)
 
 Geçen Testler:
 ✔ I01_AcceptanceTest_PreparationPhase_SpawnsOnlyTowers_NoEnemies
@@ -48,3 +48,4 @@ Geçen Testler:
 ✔ I06_GameManager_CaptureAndRestoreBoard_PreservesSlotTierUpgradeShieldAndHealth
 ✔ B14_AuthenticationManager_ConcurrentInitialize_SharesSingleTask_AndDisposesCleanly
 ✔ B14_AuthenticationUIController_KeepsButtonsLocked_UntilSaveLoadAndTransitionComplete
+✔ B14_SignInScreen_GuestGoogleFacebook_WorkWithEnsureInstanceAndLocalFallback

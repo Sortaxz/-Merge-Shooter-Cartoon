@@ -51,12 +51,23 @@ namespace SaveSystem
             if (Instance == null)
             {
                 Instance = this;
-                DontDestroyOnLoad(gameObject);
+                if (Application.isPlaying)
+                {
+                    DontDestroyOnLoad(gameObject);
+                }
                 InitializeSystem();
             }
-            else
+            else if (Instance != this)
             {
-                Destroy(gameObject);
+                // Managers gibi birden fazla yönetici bileşeni taşıyan GameObject'i yok etmemek için yalnızca bu bileşeni kaldır
+                if (GetComponents<Component>().Length > 2)
+                {
+                    Destroy(this);
+                }
+                else
+                {
+                    Destroy(gameObject);
+                }
             }
         }
 

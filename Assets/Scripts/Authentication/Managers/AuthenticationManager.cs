@@ -39,7 +39,15 @@ namespace Authentication.Managers
             }
             else if (Instance != this)
             {
-                Destroy(gameObject);
+                // Aynı GameObject üzerinde başka yöneticiler (örn. SaveManager) varsa GameObject'i değil yalnızca kopya bileşeni yok et
+                if (GetComponents<Component>().Length > 2)
+                {
+                    Destroy(this);
+                }
+                else
+                {
+                    Destroy(gameObject);
+                }
             }
         }
 
@@ -77,6 +85,33 @@ namespace Authentication.Managers
             DisposeCurrentService();
         }
 
+        /// <summary>
+        /// Sahnede AuthenticationManager yoksa veya Instance henüz atanmamışsa güvenli şekilde bulur/oluşturur.
+        /// </summary>
+        public static AuthenticationManager EnsureInstance()
+        {
+            if (Instance != null && !Instance._isDestroyed)
+                return Instance;
+
+            AuthenticationManager existing = FindAnyObjectByType<AuthenticationManager>(FindObjectsInactive.Include);
+            if (existing != null && !existing._isDestroyed)
+            {
+                Instance = existing;
+                if (!existing.gameObject.activeSelf)
+                {
+                    existing.gameObject.SetActive(true);
+                }
+                if (existing._authService == null)
+                {
+                    existing._lifetimeCts = new CancellationTokenSource();
+                    existing.SetAuthenticationService(new FirebaseAuthenticationService());
+                }
+                return existing;
+            }
+
+            GameObject go = new GameObject("AuthenticationManager");
+            return go.AddComponent<AuthenticationManager>();
+        }
         /// <summary>
         /// Bağımlılık enjeksiyonu veya testler için kimlik doğrulama servisini güvenli şekilde atar (önceden varsa Dispose eder).
         /// </summary>

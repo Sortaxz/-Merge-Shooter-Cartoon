@@ -13,14 +13,18 @@ namespace Authentication.FirebaseImpl
 {
     public class FirebaseAuthenticationService : IAuthenticationService
     {
+        private const string LocalGuestIdPrefKey = "Auth_LocalGuestPlayerId";
+
         public AuthenticationState CurrentState { get; private set; } = AuthenticationState.Uninitialized;
         public string PlayerId { get; private set; } = string.Empty;
         public bool IsInitialized => _isInitialized && !_isDisposed;
+        public bool IsUsingLocalFallback => _isLocalFallback;
         public event Action<AuthenticationState> OnStateChanged;
 
         private readonly object _initLock = new object();
         private Task<bool> _sharedInitTask;
         private bool _isInitialized;
+        private bool _isLocalFallback;
         private bool _isDisposed;
         private CancellationTokenSource _lifetimeCts = new CancellationTokenSource();
 
@@ -93,6 +97,7 @@ namespace Authentication.FirebaseImpl
 
                         _auth = authInstance;
                         _auth.StateChanged += AuthStateChanged;
+                        _isLocalFallback = false;
                         _isInitialized = true;
 
                         AuthStateChanged(this, EventArgs.Empty);
@@ -106,29 +111,41 @@ namespace Authentication.FirebaseImpl
                     }
                     else
                     {
-                        UnityEngine.Debug.LogError($"[Auth] Firebase dependencies failed: {dependencyStatus}");
-                        _isInitialized = false;
-                        SetState(AuthenticationState.Failed);
-                        ResetSharedInitTaskIfFaulted();
-                        return false;
+                        UnityEngine.Debug.Log($"[Auth] Firebase bağımlılıkları kullanılamıyor ({dependencyStatus}); yerel misafir oturum moduna geçiliyor.");
+                        return EnableLocalFallback();
                     }
                 }
                 catch (Exception ex)
                 {
-                    UnityEngine.Debug.LogError($"[Auth] Initialize Exception: {ex.Message}");
-                    _isInitialized = false;
-                    SetState(AuthenticationState.Failed);
-                    ResetSharedInitTaskIfFaulted();
-                    return false;
+                    UnityEngine.Debug.Log($"[Auth] Firebase başlatılamadı ({ex.Message}); yerel misafir oturum moduna geçiliyor.");
+                    return EnableLocalFallback();
                 }
 #else
-                UnityEngine.Debug.LogWarning("[Auth] FIREBASE_ENABLED directive is missing or SDK not installed.");
-                _isInitialized = false;
-                SetState(AuthenticationState.Failed);
-                ResetSharedInitTaskIfFaulted();
-                return await Task.FromResult(false);
+                UnityEngine.Debug.Log("[Auth] FIREBASE_ENABLED tanımlı değil; yerel misafir oturum modunda başlatılıyor.");
+                return await Task.FromResult(EnableLocalFallback());
 #endif
             }
+        }
+
+        private bool EnableLocalFallback()
+        {
+            if (_isDisposed) return false;
+            _isLocalFallback = true;
+            _isInitialized = true;
+            SetState(AuthenticationState.Uninitialized);
+            return true;
+        }
+
+        private static string GetOrCreateLocalGuestId()
+        {
+            string existing = UnityEngine.PlayerPrefs.GetString(LocalGuestIdPrefKey, string.Empty);
+            if (!string.IsNullOrEmpty(existing))
+                return existing;
+
+            string generated = "guest_" + Guid.NewGuid().ToString("N").Substring(0, 12);
+            UnityEngine.PlayerPrefs.SetString(LocalGuestIdPrefKey, generated);
+            UnityEngine.PlayerPrefs.Save();
+            return generated;
         }
 
         private void ResetSharedInitTaskIfFaulted()
@@ -173,9 +190,25 @@ namespace Authentication.FirebaseImpl
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "INITIALIZATION_FAILED", "Authentication service is not initialized.");
 
             SetState(AuthenticationState.SigningIn);
+
+            if (_isLocalFallback)
+            {
+                PlayerId = GetOrCreateLocalGuestId();
+                SetState(AuthenticationState.SignedIn);
+                return AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Anonymous);
+            }
+
 #if FIREBASE_ENABLED
             try
             {
+                if (_auth == null)
+                {
+                    _isLocalFallback = true;
+                    PlayerId = GetOrCreateLocalGuestId();
+                    SetState(AuthenticationState.SignedIn);
+                    return AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Anonymous);
+                }
+
                 var result = await _auth.SignInAnonymouslyAsync();
                 if (_isDisposed)
                     return AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "DISPOSED", "Service disposed during sign in.");
@@ -186,12 +219,16 @@ namespace Authentication.FirebaseImpl
             }
             catch (Exception ex)
             {
-                SetState(AuthenticationState.Failed);
-                return AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "FIREBASE_ERR", ex.Message);
+                UnityEngine.Debug.Log($"[Auth] Firebase anonim giriş başarısız ({ex.Message}); yerel misafir oturumu ile devam ediliyor.");
+                _isLocalFallback = true;
+                PlayerId = GetOrCreateLocalGuestId();
+                SetState(AuthenticationState.SignedIn);
+                return AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Anonymous);
             }
 #else
-            SetState(AuthenticationState.Failed);
-            return await Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "SDK_MISSING", "Firebase SDK is not configured."));
+            PlayerId = GetOrCreateLocalGuestId();
+            SetState(AuthenticationState.SignedIn);
+            return await Task.FromResult(AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Anonymous));
 #endif
         }
 

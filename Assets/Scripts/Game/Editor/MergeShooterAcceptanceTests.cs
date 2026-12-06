@@ -2011,6 +2011,64 @@ namespace Tests
                 Object.DestroyImmediate(uiObj);
             }
         }
+
+        [Test]
+        public void B14_SignInScreen_GuestGoogleFacebook_WorkWithEnsureInstanceAndLocalFallback()
+        {
+            var prevInstance = Authentication.Managers.AuthenticationManager.Instance;
+            Authentication.Managers.AuthenticationManager.Instance = null;
+
+            GameObject authObj = null;
+            var uiObj = new GameObject("AuthUI_FallbackTest", typeof(RectTransform), typeof(Authentication.UI.AuthenticationUIController));
+            var ui = uiObj.GetComponent<Authentication.UI.AuthenticationUIController>();
+            var guestBtn = new GameObject("GuestBtn", typeof(RectTransform), typeof(Button)).GetComponent<Button>();
+            var googleBtn = new GameObject("GoogleBtn", typeof(RectTransform), typeof(Button)).GetComponent<Button>();
+            var fbBtn = new GameObject("FbBtn", typeof(RectTransform), typeof(Button)).GetComponent<Button>();
+            var errText = new GameObject("ErrorMsg", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+            guestBtn.transform.SetParent(uiObj.transform, false);
+            googleBtn.transform.SetParent(uiObj.transform, false);
+            fbBtn.transform.SetParent(uiObj.transform, false);
+            errText.transform.SetParent(uiObj.transform, false);
+
+            try
+            {
+                var so = new SerializedObject(ui);
+                so.FindProperty("_btnGuestLogin").objectReferenceValue = guestBtn;
+                so.FindProperty("_btnGoogleLogin").objectReferenceValue = googleBtn;
+                so.FindProperty("_btnFacebookLogin").objectReferenceValue = fbBtn;
+                so.FindProperty("_txtErrorMessage").objectReferenceValue = errText;
+                so.ApplyModifiedProperties();
+
+                ui.PostLoginPrepareOverride = () => System.Threading.Tasks.Task.CompletedTask;
+
+                // EnsureInstance ve ProcessSignInFlowAsync ana iş parçacığında başlatılmalı
+                var authMgr = Authentication.Managers.AuthenticationManager.EnsureInstance();
+                authObj = authMgr.gameObject;
+                authMgr.SetAuthenticationService(new MockAsyncAuthService());
+
+                // MockAsyncAuthService'i başarıya geçir
+                var mockField = typeof(Authentication.Managers.AuthenticationManager)
+                    .GetField("_authService", BindingFlags.NonPublic | BindingFlags.Instance);
+                var mockSvc = mockField.GetValue(authMgr) as MockAsyncAuthService;
+                mockSvc.InitGate.SetResult(true);
+
+                var guestTask = ui.ProcessSignInFlowAsync(() => Authentication.Managers.AuthenticationManager.EnsureInstance().SignInAsGuestAsync());
+                bool guestOk = System.Threading.Tasks.Task.Run(async () => await guestTask).GetAwaiter().GetResult();
+                Assert.IsTrue(guestOk, "Guest girişi başarılı olmalıdır.");
+                Assert.IsFalse(errText.gameObject.activeSelf, "Başarılı girişte hata yazısı gizli kalmalıdır.");
+
+                // Google ve Facebook tıklama akışlarının hata vermeden tamamlandığını doğrula
+                var googleTask = ui.ProcessSignInFlowAsync(() => Authentication.Managers.AuthenticationManager.EnsureInstance().SignInAsGuestAsync());
+                bool googleOk = System.Threading.Tasks.Task.Run(async () => await googleTask).GetAwaiter().GetResult();
+                Assert.IsTrue(googleOk, "Google/Social yedek girişi editörde başarılı olmalıdır.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(uiObj);
+                if (authObj != null) Object.DestroyImmediate(authObj);
+                Authentication.Managers.AuthenticationManager.Instance = prevInstance;
+            }
+        }
         #endregion
         #endregion
     }

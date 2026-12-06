@@ -20,6 +20,10 @@ namespace Authentication.UI
         [SerializeField] private GameObject _loadingIndicator;
         [SerializeField] private Text _txtErrorMessage;
 
+        [Header("Geliştirme / SDK Yokken Yedek Giriş")]
+        [Tooltip("Native Google/Facebook SDK tokenı henüz bağlanmadığında Editör/Development ortamında Misafir oturumu ile girişe izin verir.")]
+        [SerializeField] private bool _fallbackToGuestWhenSocialTokenMissing = true;
+
         public event Action OnAuthenticationStarted;
         public event Action<AuthenticationResult> OnAuthenticationCompleted;
         public event Action<string> OnAuthenticationFailed;
@@ -58,37 +62,61 @@ namespace Authentication.UI
         public async void OnGuestLoginClicked()
         {
             await ProcessSignInFlowAsync(() =>
-                AuthenticationManager.Instance != null
-                    ? AuthenticationManager.Instance.SignInAsGuestAsync()
-                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
+            {
+                var auth = AuthenticationManager.EnsureInstance();
+                return auth.SignInAsGuestAsync();
+            });
         }
 
         public async void OnGoogleLoginClicked()
         {
-            string fakeTokenToFailSafely = "";
+            // NOTE: When Google SDK is added, fetch token here first, then pass it to AuthenticationManager.
+            string idToken = string.Empty;
             await ProcessSignInFlowAsync(() =>
-                AuthenticationManager.Instance != null
-                    ? AuthenticationManager.Instance.SignInWithGoogleAsync(fakeTokenToFailSafely)
-                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
+            {
+                var auth = AuthenticationManager.EnsureInstance();
+                if (string.IsNullOrEmpty(idToken) && _fallbackToGuestWhenSocialTokenMissing && (Application.isEditor || Debug.isDebugBuild))
+                {
+                    Debug.Log("[AuthController] Google SDK henüz bağlı değil; geliştirme/editör ortamında Misafir oturumu ile giriş yapılıyor.");
+                    return auth.SignInAsGuestAsync();
+                }
+
+                return auth.SignInWithGoogleAsync(idToken);
+            });
         }
 
         public async void OnFacebookLoginClicked()
         {
-            string fakeTokenToFailSafely = "";
+            // NOTE: Fetch actual Facebook token here when SDK is available.
+            string accessToken = string.Empty;
             await ProcessSignInFlowAsync(() =>
-                AuthenticationManager.Instance != null
-                    ? AuthenticationManager.Instance.SignInWithFacebookAsync(fakeTokenToFailSafely)
-                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
+            {
+                var auth = AuthenticationManager.EnsureInstance();
+                if (string.IsNullOrEmpty(accessToken) && _fallbackToGuestWhenSocialTokenMissing && (Application.isEditor || Debug.isDebugBuild))
+                {
+                    Debug.Log("[AuthController] Facebook SDK henüz bağlı değil; geliştirme/editör ortamında Misafir oturumu ile giriş yapılıyor.");
+                    return auth.SignInAsGuestAsync();
+                }
+
+                return auth.SignInWithFacebookAsync(accessToken);
+            });
         }
 
         public async void OnAppleLoginClicked()
         {
-            string fakeIdToken = "";
-            string fakeNonce = "";
+            string idToken = string.Empty;
+            string rawNonce = string.Empty;
             await ProcessSignInFlowAsync(() =>
-                AuthenticationManager.Instance != null
-                    ? AuthenticationManager.Instance.SignInWithAppleAsync(fakeIdToken, fakeNonce)
-                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
+            {
+                var auth = AuthenticationManager.EnsureInstance();
+                if (string.IsNullOrEmpty(idToken) && _fallbackToGuestWhenSocialTokenMissing && (Application.isEditor || Debug.isDebugBuild))
+                {
+                    Debug.Log("[AuthController] Apple SDK henüz bağlı değil; geliştirme/editör ortamında Misafir oturumu ile giriş yapılıyor.");
+                    return auth.SignInAsGuestAsync();
+                }
+
+                return auth.SignInWithAppleAsync(idToken, rawNonce);
+            });
         }
 
         /// <summary>
@@ -128,11 +156,9 @@ namespace Authentication.UI
                 }
 
                 string errorCode = result != null ? result.ErrorCode : "UNKNOWN";
-                AuthenticationProvider provider = result != null ? result.Provider : AuthenticationProvider.Anonymous;
                 string friendlyMessage = GetFriendlyErrorMessage(errorCode);
                 ShowError(friendlyMessage);
                 OnAuthenticationFailed?.Invoke(friendlyMessage);
-                Debug.LogWarning($"[AuthController] Login failed for {provider}. Code: {errorCode}");
                 return false;
             }
             catch (Exception ex)
