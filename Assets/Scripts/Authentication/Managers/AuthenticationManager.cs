@@ -10,6 +10,9 @@ namespace Authentication.Managers
 {
     public class AuthenticationManager : MonoBehaviour
     {
+        public const string HasSignedInPrefKey = "Auth_HasSignedIn";
+        public const string LastAuthProviderPrefKey = "Auth_LastProvider";
+
         public static AuthenticationManager Instance { get; set; }
 
         private IAuthenticationService _authService;
@@ -286,7 +289,51 @@ namespace Authentication.Managers
 
         public void SignOut()
         {
+            ClearSavedSession();
             _authService?.SignOut();
+        }
+
+        /// <summary>
+        /// Oyuncunun daha önce başarılı bir giriş yapıp yapmadığını döner.
+        /// </summary>
+        public static bool HasSavedSignInSession()
+        {
+            return PlayerPrefs.GetInt(HasSignedInPrefKey, 0) == 1;
+        }
+
+        public static void SaveSignedInSession(AuthenticationProvider provider)
+        {
+            PlayerPrefs.SetInt(HasSignedInPrefKey, 1);
+            PlayerPrefs.SetInt(LastAuthProviderPrefKey, (int)provider);
+            PlayerPrefs.Save();
+        }
+
+        public static void ClearSavedSession()
+        {
+            PlayerPrefs.DeleteKey(HasSignedInPrefKey);
+            PlayerPrefs.DeleteKey(LastAuthProviderPrefKey);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>
+        /// Açılışta mevcut Firebase oturumunu veya önceki başarılı giriş oturumunu geri yüklemeyi dener.
+        /// </summary>
+        public async Task<bool> TryRestorePreviousSessionAsync()
+        {
+            if (!await EnsureInitializedAsync())
+                return false;
+
+            if (CurrentState == AuthenticationState.SignedIn && !string.IsNullOrEmpty(PlayerId))
+            {
+                SaveSignedInSession(AuthenticationProvider.Anonymous);
+                return true;
+            }
+
+            if (!HasSavedSignInSession())
+                return false;
+
+            AuthenticationResult result = await SignInAsGuestAsync();
+            return result != null && result.Success;
         }
 
         private async Task<bool> EnsureInitializedAsync()

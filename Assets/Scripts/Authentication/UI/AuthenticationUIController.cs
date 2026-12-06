@@ -47,6 +47,62 @@ namespace Authentication.UI
 
             SetLoadingState(false);
             ClearError();
+
+            _ = InitializeStartupRouteAsync();
+        }
+
+        /// <summary>
+        /// Oyuncu daha önce giriş yaptıysa Sign-In ekranını atlayıp doğrudan oyuna geçer;
+        /// giriş yapmadıysa Sign-In ekranını açar.
+        /// </summary>
+        public async Task<bool> InitializeStartupRouteAsync()
+        {
+            if (_isDestroyed) return false;
+
+            bool hasSavedSession = AuthenticationManager.HasSavedSignInSession();
+            if (hasSavedSession && UIManager.Instance != null)
+            {
+                // Önceden giriş yapmış oyuncuda Sign-In ekranı hiç görünmeden doğrudan GamePlay'e geç
+                UIManager.Instance.OpenScreen(ScreenType.GamePlay);
+            }
+
+            SetLoadingState(true);
+            try
+            {
+                var auth = AuthenticationManager.EnsureInstance();
+                bool restored = await auth.TryRestorePreviousSessionAsync();
+                if (_isDestroyed) return false;
+
+                if (restored)
+                {
+                    if (PostLoginPrepareOverride != null)
+                    {
+                        await PostLoginPrepareOverride();
+                    }
+                    else if (SaveSystem.SaveManager.Instance != null)
+                    {
+                        await SaveSystem.SaveManager.Instance.LoadGameAsync();
+                    }
+
+                    if (_isDestroyed) return false;
+
+                    TransitionToGame();
+                    return true;
+                }
+
+                if (UIManager.Instance != null)
+                {
+                    UIManager.Instance.OpenScreen(ScreenType.SignIn);
+                }
+                return false;
+            }
+            finally
+            {
+                if (!_isDestroyed)
+                {
+                    SetLoadingState(false);
+                }
+            }
         }
 
         private void OnDestroy()
@@ -137,6 +193,7 @@ namespace Authentication.UI
 
                 if (result != null && result.Success)
                 {
+                    AuthenticationManager.SaveSignedInSession(result.Provider);
                     OnAuthenticationCompleted?.Invoke(result);
 
                     // B14: Kayıt yükleme ve sahne hazırlığı bitene kadar buton kilidi AÇIK kalır.

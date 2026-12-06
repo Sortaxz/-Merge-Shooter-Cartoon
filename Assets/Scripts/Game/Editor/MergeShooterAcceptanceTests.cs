@@ -2243,6 +2243,103 @@ namespace Tests
             _gameManager.DestroyActiveSlot(0);
             Assert.IsFalse(tower.MovementController.IsValidDropSlot(_activeSlots[0]), "İmha edilmiş aktif slota kule bırakılamamalıdır.");
         }
+
+        [Test]
+        public void AuthFlow_StartupRoute_OpensSignInWhenUnauthenticated_SkipsWhenPreviouslySignedIn()
+        {
+            var prevAuth = Authentication.Managers.AuthenticationManager.Instance;
+            var prevUiMgr = UIManager.Instance;
+            int prevHasSignedIn = PlayerPrefs.GetInt(Authentication.Managers.AuthenticationManager.HasSignedInPrefKey, 0);
+            int prevProvider = PlayerPrefs.GetInt(Authentication.Managers.AuthenticationManager.LastAuthProviderPrefKey, 0);
+
+            var uiMgrObj = new GameObject("UIManager_AuthRoute", typeof(UIManager));
+            var uiMgr = uiMgrObj.GetComponent<UIManager>();
+            var signInObj = new GameObject("SignIn", typeof(RectTransform), typeof(UIScreen));
+            var gamePlayObj = new GameObject("GamePlay", typeof(RectTransform), typeof(UIScreen));
+            signInObj.transform.SetParent(_mockCanvasObj.transform, false);
+            gamePlayObj.transform.SetParent(_mockCanvasObj.transform, false);
+
+            var signInScreen = signInObj.GetComponent<UIScreen>();
+            signInScreen.screenType = ScreenType.SignIn;
+            var gamePlayScreen = gamePlayObj.GetComponent<UIScreen>();
+            gamePlayScreen.screenType = ScreenType.GamePlay;
+
+            var authObj = new GameObject("AuthMgr_AuthRoute", typeof(Authentication.Managers.AuthenticationManager));
+            var authMgr = authObj.GetComponent<Authentication.Managers.AuthenticationManager>();
+            var uiCtrlObj = new GameObject("AuthUI_AuthRoute", typeof(RectTransform), typeof(Authentication.UI.AuthenticationUIController));
+            var uiCtrl = uiCtrlObj.GetComponent<Authentication.UI.AuthenticationUIController>();
+
+            try
+            {
+                // UIManager singleton ve ekranları bağla
+                typeof(UIManager).GetProperty("Instance").SetValue(null, uiMgr);
+                uiMgr.RegisterScreen(signInScreen);
+                uiMgr.RegisterScreen(gamePlayScreen);
+
+                Authentication.Managers.AuthenticationManager.Instance = authMgr;
+                var mockSvc = new MockAsyncAuthService();
+                mockSvc.InitGate.SetResult(true);
+                authMgr.SetAuthenticationService(mockSvc);
+
+                uiCtrl.PostLoginPrepareOverride = () => System.Threading.Tasks.Task.CompletedTask;
+
+                // 1. Önceden giriş yapılmamış -> SignIn açılmalı, GamePlay kapalı kalmalı
+                Authentication.Managers.AuthenticationManager.ClearSavedSession();
+                var t1 = uiCtrl.InitializeStartupRouteAsync();
+                bool firstLaunchAutoSignedIn = System.Threading.Tasks.Task.Run(async () => await t1).GetAwaiter().GetResult();
+
+                Assert.IsFalse(firstLaunchAutoSignedIn, "İlk açılışta otomatik giriş olmamalıdır.");
+                Assert.IsTrue(signInObj.activeSelf, "Giriş yapılmadıysa Sign-In ekranı açılmalıdır.");
+                Assert.IsFalse(gamePlayObj.activeSelf, "Giriş yapılmadıysa GamePlay kapalı olmalıdır.");
+
+                // 2. Oyuncu giriş yapar -> oturum kaydedilir ve GamePlay açılır
+                var tLogin = uiCtrl.ProcessSignInFlowAsync(() => authMgr.SignInAsGuestAsync());
+                bool loginOk = System.Threading.Tasks.Task.Run(async () => await tLogin).GetAwaiter().GetResult();
+                Assert.IsTrue(loginOk);
+                Assert.IsTrue(Authentication.Managers.AuthenticationManager.HasSavedSignInSession());
+                Assert.IsFalse(signInObj.activeSelf);
+                Assert.IsTrue(gamePlayObj.activeSelf);
+
+                // 3. Sonraki açılış simülasyonu (yeni servis örneği, kayıtlı oturum var) -> SignIn açılmadan GamePlay açılmalı
+                var mockSvc2 = new MockAsyncAuthService();
+                mockSvc2.InitGate.SetResult(true);
+                authMgr.SetAuthenticationService(mockSvc2);
+
+                var t2 = uiCtrl.InitializeStartupRouteAsync();
+                bool secondLaunchAutoSignedIn = System.Threading.Tasks.Task.Run(async () => await t2).GetAwaiter().GetResult();
+
+                Assert.IsTrue(secondLaunchAutoSignedIn, "Önceden giriş yapılmışsa otomatik giriş yapılmalıdır.");
+                Assert.IsFalse(signInObj.activeSelf, "Önceden giriş yapılmışsa Sign-In ekranı açılmamalıdır.");
+                Assert.IsTrue(gamePlayObj.activeSelf, "Önceden giriş yapılmışsa doğrudan GamePlay açılmalıdır.");
+
+                // 4. SignOut sonrası tekrar açılışta SignIn açılmalı
+                authMgr.SignOut();
+                Assert.IsFalse(Authentication.Managers.AuthenticationManager.HasSavedSignInSession());
+                var t3 = uiCtrl.InitializeStartupRouteAsync();
+                bool afterSignOutAuto = System.Threading.Tasks.Task.Run(async () => await t3).GetAwaiter().GetResult();
+                Assert.IsFalse(afterSignOutAuto);
+                Assert.IsTrue(signInObj.activeSelf, "Çıkış yapıldıktan sonraki açılışta Sign-In ekranı açılmalıdır.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(uiCtrlObj);
+                Object.DestroyImmediate(authObj);
+                Object.DestroyImmediate(uiMgrObj);
+                Object.DestroyImmediate(signInObj);
+                Object.DestroyImmediate(gamePlayObj);
+                Authentication.Managers.AuthenticationManager.Instance = prevAuth;
+                typeof(UIManager).GetProperty("Instance").SetValue(null, prevUiMgr);
+                if (prevHasSignedIn == 1)
+                {
+                    PlayerPrefs.SetInt(Authentication.Managers.AuthenticationManager.HasSignedInPrefKey, 1);
+                    PlayerPrefs.SetInt(Authentication.Managers.AuthenticationManager.LastAuthProviderPrefKey, prevProvider);
+                }
+                else
+                {
+                    Authentication.Managers.AuthenticationManager.ClearSavedSession();
+                }
+            }
+        }
         #endregion
         #endregion
     }
