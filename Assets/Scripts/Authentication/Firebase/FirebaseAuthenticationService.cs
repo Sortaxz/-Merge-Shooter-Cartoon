@@ -1,10 +1,9 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Authentication.Models;
 using Authentication.Core;
 
-// Gerekli Firebase SDK class'ları. Eğer projede kurulu değilse compile error verecektir.
-// Package Manager'dan veya Firebase konsolundan Unity SDK'sını (Auth) kurmanız gerekir.
 #if FIREBASE_ENABLED
 using Firebase;
 using Firebase.Auth;
@@ -16,7 +15,14 @@ namespace Authentication.FirebaseImpl
     {
         public AuthenticationState CurrentState { get; private set; } = AuthenticationState.Uninitialized;
         public string PlayerId { get; private set; } = string.Empty;
+        public bool IsInitialized => _isInitialized && !_isDisposed;
         public event Action<AuthenticationState> OnStateChanged;
+
+        private readonly object _initLock = new object();
+        private Task<bool> _sharedInitTask;
+        private bool _isInitialized;
+        private bool _isDisposed;
+        private CancellationTokenSource _lifetimeCts = new CancellationTokenSource();
 
 #if FIREBASE_ENABLED
         private FirebaseAuth _auth;
@@ -25,62 +31,133 @@ namespace Authentication.FirebaseImpl
 
         private void SetState(AuthenticationState newState)
         {
+            if (_isDisposed) return;
             CurrentState = newState;
             OnStateChanged?.Invoke(CurrentState);
         }
 
-        public async Task<bool> InitializeAsync()
+        public Task<bool> InitializeAsync(CancellationToken cancellationToken = default)
         {
-            SetState(AuthenticationState.Initializing);
+            if (_isDisposed)
+                return Task.FromResult(false);
 
-#if FIREBASE_ENABLED
-            try
+            lock (_initLock)
             {
-                var dependencyStatus = await FirebaseApp.CheckAndFixDependenciesAsync();
-                if (dependencyStatus == DependencyStatus.Available)
+                if (_isInitialized)
                 {
-                    _auth = FirebaseAuth.DefaultInstance;
-                    _auth.StateChanged += AuthStateChanged;
-                    AuthStateChanged(this, null);
-
-                    SetState(_currentUser != null ? AuthenticationState.SignedIn : AuthenticationState.Uninitialized);
-                    return true;
+                    return Task.FromResult(true);
                 }
-                else
+
+                if (_sharedInitTask != null)
                 {
-                    UnityEngine.Debug.LogError($"[Auth] Firebase dependencies failed: {dependencyStatus}");
-                    SetState(AuthenticationState.Failed);
+                    return _sharedInitTask;
+                }
+
+                _sharedInitTask = InitializeInternalAsync(cancellationToken);
+                return _sharedInitTask;
+            }
+        }
+
+        private async Task<bool> InitializeInternalAsync(CancellationToken externalToken)
+        {
+            using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, externalToken))
+            {
+                CancellationToken ct = linkedCts.Token;
+
+                if (ct.IsCancellationRequested || _isDisposed)
+                {
+                    ResetSharedInitTaskIfFaulted();
                     return false;
                 }
-            }
-            catch (Exception ex)
-            {
-                UnityEngine.Debug.LogError($"[Auth] Initialize Exception: {ex.Message}");
-                SetState(AuthenticationState.Failed);
-                return false;
-            }
+
+                SetState(AuthenticationState.Initializing);
+
+#if FIREBASE_ENABLED
+                try
+                {
+                    var dependencyStatus = await FirebaseApp.CheckAndFixDependenciesAsync();
+                    if (ct.IsCancellationRequested || _isDisposed)
+                    {
+                        SetState(AuthenticationState.Uninitialized);
+                        ResetSharedInitTaskIfFaulted();
+                        return false;
+                    }
+
+                    if (dependencyStatus == DependencyStatus.Available)
+                    {
+                        FirebaseAuth authInstance = FirebaseAuth.DefaultInstance;
+                        if (_auth != null)
+                        {
+                            _auth.StateChanged -= AuthStateChanged;
+                        }
+
+                        _auth = authInstance;
+                        _auth.StateChanged += AuthStateChanged;
+                        _isInitialized = true;
+
+                        AuthStateChanged(this, EventArgs.Empty);
+
+                        if (CurrentState == AuthenticationState.Initializing)
+                        {
+                            SetState(_currentUser != null ? AuthenticationState.SignedIn : AuthenticationState.Uninitialized);
+                        }
+
+                        return true;
+                    }
+                    else
+                    {
+                        UnityEngine.Debug.LogError($"[Auth] Firebase dependencies failed: {dependencyStatus}");
+                        _isInitialized = false;
+                        SetState(AuthenticationState.Failed);
+                        ResetSharedInitTaskIfFaulted();
+                        return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    UnityEngine.Debug.LogError($"[Auth] Initialize Exception: {ex.Message}");
+                    _isInitialized = false;
+                    SetState(AuthenticationState.Failed);
+                    ResetSharedInitTaskIfFaulted();
+                    return false;
+                }
 #else
-            UnityEngine.Debug.LogWarning("[Auth] FIREBASE_ENABLED directive is missing or SDK not installed.");
-            SetState(AuthenticationState.Failed);
-            return await Task.FromResult(false);
+                UnityEngine.Debug.LogWarning("[Auth] FIREBASE_ENABLED directive is missing or SDK not installed.");
+                _isInitialized = false;
+                SetState(AuthenticationState.Failed);
+                ResetSharedInitTaskIfFaulted();
+                return await Task.FromResult(false);
 #endif
+            }
+        }
+
+        private void ResetSharedInitTaskIfFaulted()
+        {
+            lock (_initLock)
+            {
+                if (!_isInitialized)
+                {
+                    _sharedInitTask = null;
+                }
+            }
         }
 
 #if FIREBASE_ENABLED
         private void AuthStateChanged(object sender, EventArgs eventArgs)
         {
+            if (_isDisposed || _auth == null) return;
+
             if (_auth.CurrentUser != _currentUser)
             {
                 bool signedIn = _currentUser != _auth.CurrentUser && _auth.CurrentUser != null;
                 if (!signedIn && _currentUser != null)
                 {
-                    // Signed out
                     PlayerId = string.Empty;
                     SetState(AuthenticationState.SignedOut);
                 }
-                
+
                 _currentUser = _auth.CurrentUser;
-                
+
                 if (signedIn)
                 {
                     PlayerId = _currentUser.UserId;
@@ -92,11 +169,17 @@ namespace Authentication.FirebaseImpl
 
         public async Task<AuthenticationResult> SignInAnonymouslyAsync()
         {
+            if (_isDisposed || !IsInitialized)
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "INITIALIZATION_FAILED", "Authentication service is not initialized.");
+
             SetState(AuthenticationState.SigningIn);
 #if FIREBASE_ENABLED
             try
             {
                 var result = await _auth.SignInAnonymouslyAsync();
+                if (_isDisposed)
+                    return AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "DISPOSED", "Service disposed during sign in.");
+
                 PlayerId = result.User.UserId;
                 SetState(AuthenticationState.SignedIn);
                 return AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Anonymous);
@@ -114,6 +197,9 @@ namespace Authentication.FirebaseImpl
 
         public async Task<AuthenticationResult> SignInWithGoogleAsync(string idToken, string accessToken)
         {
+            if (_isDisposed || !IsInitialized)
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "INITIALIZATION_FAILED", "Authentication service is not initialized.");
+
 #if FIREBASE_ENABLED
             if (string.IsNullOrEmpty(idToken) && string.IsNullOrEmpty(accessToken))
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "PROVIDER_NOT_CONFIGURED", "Google Authentication token is missing.");
@@ -123,6 +209,9 @@ namespace Authentication.FirebaseImpl
             {
                 Credential credential = GoogleAuthProvider.GetCredential(idToken, accessToken);
                 var result = await _auth.SignInAndRetrieveDataWithCredentialAsync(credential);
+                if (_isDisposed)
+                    return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "DISPOSED", "Service disposed during sign in.");
+
                 PlayerId = result.User.UserId;
                 SetState(AuthenticationState.SignedIn);
                 return AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Google);
@@ -139,6 +228,9 @@ namespace Authentication.FirebaseImpl
 
         public async Task<AuthenticationResult> SignInWithFacebookAsync(string accessToken)
         {
+            if (_isDisposed || !IsInitialized)
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "INITIALIZATION_FAILED", "Authentication service is not initialized.");
+
 #if FIREBASE_ENABLED
             if (string.IsNullOrEmpty(accessToken))
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "PROVIDER_NOT_CONFIGURED", "Facebook Access Token is missing.");
@@ -148,6 +240,9 @@ namespace Authentication.FirebaseImpl
             {
                 Credential credential = FacebookAuthProvider.GetCredential(accessToken);
                 var result = await _auth.SignInAndRetrieveDataWithCredentialAsync(credential);
+                if (_isDisposed)
+                    return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "DISPOSED", "Service disposed during sign in.");
+
                 PlayerId = result.User.UserId;
                 SetState(AuthenticationState.SignedIn);
                 return AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Facebook);
@@ -164,6 +259,9 @@ namespace Authentication.FirebaseImpl
 
         public async Task<AuthenticationResult> SignInWithAppleAsync(string idToken, string rawNonce)
         {
+            if (_isDisposed || !IsInitialized)
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "INITIALIZATION_FAILED", "Authentication service is not initialized.");
+
 #if FIREBASE_ENABLED
             if (string.IsNullOrEmpty(idToken))
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "PROVIDER_NOT_CONFIGURED", "Apple ID Token is missing.");
@@ -171,10 +269,11 @@ namespace Authentication.FirebaseImpl
             SetState(AuthenticationState.SigningIn);
             try
             {
-                // Note: AppleAuthProvider configuration in Unity Firebase SDK might vary by version.
-                // Assuming standard GetCredential usage.
                 Credential credential = OAuthProvider.GetCredential("apple.com", idToken, rawNonce, null);
                 var result = await _auth.SignInAndRetrieveDataWithCredentialAsync(credential);
+                if (_isDisposed)
+                    return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "DISPOSED", "Service disposed during sign in.");
+
                 PlayerId = result.User.UserId;
                 SetState(AuthenticationState.SignedIn);
                 return AuthenticationResult.CreateSuccess(PlayerId, AuthenticationProvider.Apple);
@@ -192,6 +291,9 @@ namespace Authentication.FirebaseImpl
         public async Task<AuthenticationResult> LinkWithGoogleAsync(string idToken, string accessToken)
         {
 #if FIREBASE_ENABLED
+            if (_isDisposed || !IsInitialized || _currentUser == null)
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "INITIALIZATION_FAILED", "User is not signed in.");
+
             if (string.IsNullOrEmpty(idToken) && string.IsNullOrEmpty(accessToken))
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "PROVIDER_NOT_CONFIGURED", "Google config missing.");
 
@@ -213,6 +315,9 @@ namespace Authentication.FirebaseImpl
         public async Task<AuthenticationResult> LinkWithFacebookAsync(string accessToken)
         {
 #if FIREBASE_ENABLED
+            if (_isDisposed || !IsInitialized || _currentUser == null)
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "INITIALIZATION_FAILED", "User is not signed in.");
+
             if (string.IsNullOrEmpty(accessToken))
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "PROVIDER_NOT_CONFIGURED", "Facebook config missing.");
 
@@ -234,6 +339,9 @@ namespace Authentication.FirebaseImpl
         public async Task<AuthenticationResult> LinkWithAppleAsync(string idToken, string rawNonce)
         {
 #if FIREBASE_ENABLED
+            if (_isDisposed || !IsInitialized || _currentUser == null)
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "INITIALIZATION_FAILED", "User is not signed in.");
+
             if (string.IsNullOrEmpty(idToken))
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "PROVIDER_NOT_CONFIGURED", "Apple config missing.");
 
@@ -255,7 +363,7 @@ namespace Authentication.FirebaseImpl
         public async Task<string> GetIdTokenAsync(bool forceRefresh = false)
         {
 #if FIREBASE_ENABLED
-            if (_currentUser != null)
+            if (!_isDisposed && _currentUser != null)
             {
                 try
                 {
@@ -273,14 +381,48 @@ namespace Authentication.FirebaseImpl
 
         public void SignOut()
         {
+            if (_isDisposed) return;
+
 #if FIREBASE_ENABLED
             if (_auth != null)
             {
                 _auth.SignOut();
             }
+            _currentUser = null;
 #endif
             PlayerId = string.Empty;
             SetState(AuthenticationState.SignedOut);
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+            _isInitialized = false;
+
+            try
+            {
+                _lifetimeCts.Cancel();
+                _lifetimeCts.Dispose();
+            }
+            catch
+            {
+                // Ignore cancellation disposal errors
+            }
+
+#if FIREBASE_ENABLED
+            if (_auth != null)
+            {
+                _auth.StateChanged -= AuthStateChanged;
+                _auth = null;
+            }
+            _currentUser = null;
+#endif
+            OnStateChanged = null;
+            lock (_initLock)
+            {
+                _sharedInitTask = null;
+            }
         }
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 using Authentication.Core;
@@ -9,12 +10,17 @@ namespace Authentication.Managers
 {
     public class AuthenticationManager : MonoBehaviour
     {
-        public static AuthenticationManager Instance { get; private set; }
+        public static AuthenticationManager Instance { get; set; }
 
         private IAuthenticationService _authService;
+        private readonly object _initLock = new object();
+        private Task<bool> _sharedInitTask;
+        private CancellationTokenSource _lifetimeCts;
+        private bool _isDestroyed;
 
         public AuthenticationState CurrentState => _authService?.CurrentState ?? AuthenticationState.Uninitialized;
         public string PlayerId => _authService?.PlayerId ?? string.Empty;
+        public bool IsInitialized => _authService != null && _authService.IsInitialized;
 
         public event Action<AuthenticationState> OnAuthenticationStateChanged;
 
@@ -23,27 +29,160 @@ namespace Authentication.Managers
             if (Instance == null)
             {
                 Instance = this;
-                DontDestroyOnLoad(gameObject);
-                
-                // Initialize the dependency securely. 
-                // In a true DI setup (like Zenject), this would be injected.
-                _authService = new FirebaseAuthenticationService();
-                _authService.OnStateChanged += (state) => OnAuthenticationStateChanged?.Invoke(state);
+                if (Application.isPlaying)
+                {
+                    DontDestroyOnLoad(gameObject);
+                }
+
+                _lifetimeCts = new CancellationTokenSource();
+                SetAuthenticationService(new FirebaseAuthenticationService());
             }
-            else
+            else if (Instance != this)
             {
                 Destroy(gameObject);
             }
         }
 
-        public async Task<bool> InitializeAsync()
+        private void OnDestroy()
         {
-            if (CurrentState == AuthenticationState.SignedIn || CurrentState == AuthenticationState.Initializing)
+            Shutdown();
+        }
+
+        /// <summary>
+        /// Yönetici kapatıldığında aktif kimlik doğrulama servisini ve abonelikleri temizler (B14).
+        /// </summary>
+        public void Shutdown()
+        {
+            _isDestroyed = true;
+
+            if (Instance == this)
             {
-                return true;
+                Instance = null;
             }
 
-            return await _authService.InitializeAsync();
+            if (_lifetimeCts != null)
+            {
+                try
+                {
+                    _lifetimeCts.Cancel();
+                    _lifetimeCts.Dispose();
+                }
+                catch
+                {
+                    // Ignore disposal errors
+                }
+                _lifetimeCts = null;
+            }
+
+            DisposeCurrentService();
+        }
+
+        /// <summary>
+        /// Bağımlılık enjeksiyonu veya testler için kimlik doğrulama servisini güvenli şekilde atar (önceden varsa Dispose eder).
+        /// </summary>
+        public void SetAuthenticationService(IAuthenticationService service)
+        {
+            if (service == null) throw new ArgumentNullException(nameof(service));
+
+            DisposeCurrentService();
+
+            if (_lifetimeCts == null)
+            {
+                _lifetimeCts = new CancellationTokenSource();
+            }
+
+            _authService = service;
+            _authService.OnStateChanged += HandleServiceStateChanged;
+        }
+
+        private void DisposeCurrentService()
+        {
+            lock (_initLock)
+            {
+                _sharedInitTask = null;
+            }
+
+            if (_authService != null)
+            {
+                _authService.OnStateChanged -= HandleServiceStateChanged;
+                _authService.Dispose();
+                _authService = null;
+            }
+        }
+
+        private void HandleServiceStateChanged(AuthenticationState state)
+        {
+            if (!_isDestroyed)
+            {
+                OnAuthenticationStateChanged?.Invoke(state);
+            }
+        }
+
+        /// <summary>
+        /// Paralel çağrılarda tek paylaşılan Task döndürür; başlatma tamamlanmadan asla true dönmez (B14).
+        /// </summary>
+        public Task<bool> InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            if (_isDestroyed || _authService == null)
+            {
+                return Task.FromResult(false);
+            }
+
+            lock (_initLock)
+            {
+                if (_authService.IsInitialized)
+                {
+                    return Task.FromResult(true);
+                }
+
+                if (_sharedInitTask != null)
+                {
+                    return _sharedInitTask;
+                }
+
+                _sharedInitTask = InitializeSharedInternalAsync(cancellationToken);
+                return _sharedInitTask;
+            }
+        }
+
+        private async Task<bool> InitializeSharedInternalAsync(CancellationToken externalToken)
+        {
+            CancellationToken effectiveToken = externalToken;
+            CancellationTokenSource linked = null;
+
+            if (_lifetimeCts != null && !_lifetimeCts.IsCancellationRequested)
+            {
+                linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, externalToken);
+                effectiveToken = linked.Token;
+            }
+
+            try
+            {
+                bool ok = await _authService.InitializeAsync(effectiveToken);
+                if (!ok || _isDestroyed || effectiveToken.IsCancellationRequested)
+                {
+                    lock (_initLock)
+                    {
+                        _sharedInitTask = null;
+                    }
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[AuthenticationManager] InitializeAsync hatası: {ex.Message}");
+                lock (_initLock)
+                {
+                    _sharedInitTask = null;
+                }
+                return false;
+            }
+            finally
+            {
+                linked?.Dispose();
+            }
         }
 
         public async Task<AuthenticationResult> SignInAsGuestAsync()
@@ -54,13 +193,11 @@ namespace Authentication.Managers
             return await _authService.SignInAnonymouslyAsync();
         }
 
-        // To use real Google/Facebook/Apple login, the UI or an external SDK manager
-        // will provide the tokens to these methods.
         public async Task<AuthenticationResult> SignInWithGoogleAsync(string idToken = "", string accessToken = "")
         {
             if (!await EnsureInitializedAsync())
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
-                
+
             return await _authService.SignInWithGoogleAsync(idToken, accessToken);
         }
 
@@ -68,7 +205,7 @@ namespace Authentication.Managers
         {
             if (!await EnsureInitializedAsync())
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
-                
+
             return await _authService.SignInWithFacebookAsync(accessToken);
         }
 
@@ -76,43 +213,57 @@ namespace Authentication.Managers
         {
             if (!await EnsureInitializedAsync())
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
-                
+
             return await _authService.SignInWithAppleAsync(idToken, rawNonce);
         }
 
         public async Task<AuthenticationResult> LinkGoogleAccountAsync(string idToken, string accessToken)
         {
+            if (!await EnsureInitializedAsync())
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
+
             return await _authService.LinkWithGoogleAsync(idToken, accessToken);
         }
 
         public async Task<AuthenticationResult> LinkFacebookAccountAsync(string accessToken)
         {
+            if (!await EnsureInitializedAsync())
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
+
             return await _authService.LinkWithFacebookAsync(accessToken);
         }
 
         public async Task<AuthenticationResult> LinkAppleAccountAsync(string idToken, string rawNonce)
         {
+            if (!await EnsureInitializedAsync())
+                return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
+
             return await _authService.LinkWithAppleAsync(idToken, rawNonce);
         }
 
         public async Task<string> GetBackendIdTokenAsync()
         {
-            // Bu token güvenlidir ve MyBackend sistemine HTTP Authorization header (Bearer) ile gönderilmelidir.
+            if (!await EnsureInitializedAsync())
+                return string.Empty;
+
             return await _authService.GetIdTokenAsync();
         }
 
         public void SignOut()
         {
-            _authService.SignOut();
+            _authService?.SignOut();
         }
 
         private async Task<bool> EnsureInitializedAsync()
         {
-            if (CurrentState == AuthenticationState.Uninitialized || CurrentState == AuthenticationState.Failed)
-            {
-                return await InitializeAsync();
-            }
-            return true;
+            if (_isDestroyed || _authService == null)
+                return false;
+
+            if (_authService.IsInitialized)
+                return true;
+
+            // Başlatma devam ediyorsa veya henüz başlamadıysa aynı paylaşılan Task'ı bekler (B14)
+            return await InitializeAsync();
         }
     }
 }

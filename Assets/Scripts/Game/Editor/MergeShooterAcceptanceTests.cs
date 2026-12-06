@@ -1871,6 +1871,147 @@ namespace Tests
             }
         }
         #endregion
+
+        #region B14 Kabul Testleri: Giriş Başlatma Paylaşılan Task, Dispose ve UI İşlem Kilidi
+        private sealed class MockAsyncAuthService : Authentication.Core.IAuthenticationService
+        {
+            public Authentication.Models.AuthenticationState CurrentState { get; private set; } = Authentication.Models.AuthenticationState.Uninitialized;
+            public string PlayerId { get; private set; } = string.Empty;
+            public bool IsInitialized { get; private set; }
+            public int InitializeCallCount { get; private set; }
+            public bool IsDisposed { get; private set; }
+            public System.Threading.Tasks.TaskCompletionSource<bool> InitGate = new System.Threading.Tasks.TaskCompletionSource<bool>();
+
+            public event Action<Authentication.Models.AuthenticationState> OnStateChanged;
+
+            public async System.Threading.Tasks.Task<bool> InitializeAsync(System.Threading.CancellationToken cancellationToken = default)
+            {
+                InitializeCallCount++;
+                CurrentState = Authentication.Models.AuthenticationState.Initializing;
+                OnStateChanged?.Invoke(CurrentState);
+
+                bool result = await InitGate.Task;
+                IsInitialized = result && !IsDisposed;
+                CurrentState = IsInitialized
+                    ? Authentication.Models.AuthenticationState.Uninitialized
+                    : Authentication.Models.AuthenticationState.Failed;
+                OnStateChanged?.Invoke(CurrentState);
+                return IsInitialized;
+            }
+
+            public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> SignInAnonymouslyAsync()
+            {
+                PlayerId = "mock_guest_b14";
+                CurrentState = Authentication.Models.AuthenticationState.SignedIn;
+                OnStateChanged?.Invoke(CurrentState);
+                return System.Threading.Tasks.Task.FromResult(
+                    Authentication.Models.AuthenticationResult.CreateSuccess(PlayerId, Authentication.Models.AuthenticationProvider.Anonymous));
+            }
+
+            public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> SignInWithGoogleAsync(string idToken, string accessToken) => SignInAnonymouslyAsync();
+            public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> SignInWithFacebookAsync(string accessToken) => SignInAnonymouslyAsync();
+            public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> SignInWithAppleAsync(string idToken, string rawNonce) => SignInAnonymouslyAsync();
+            public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> LinkWithGoogleAsync(string idToken, string accessToken) => SignInAnonymouslyAsync();
+            public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> LinkWithFacebookAsync(string accessToken) => SignInAnonymouslyAsync();
+            public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> LinkWithAppleAsync(string idToken, string rawNonce) => SignInAnonymouslyAsync();
+            public System.Threading.Tasks.Task<string> GetIdTokenAsync(bool forceRefresh = false) => System.Threading.Tasks.Task.FromResult("mock_token");
+            public void SignOut() { PlayerId = string.Empty; CurrentState = Authentication.Models.AuthenticationState.SignedOut; }
+            public void Dispose() { IsDisposed = true; OnStateChanged = null; }
+        }
+
+        [Test]
+        public void B14_AuthenticationManager_ConcurrentInitialize_SharesSingleTask_AndDisposesCleanly()
+        {
+            var prevInstance = Authentication.Managers.AuthenticationManager.Instance;
+            var mgrObj = new GameObject("AuthManager_B14", typeof(Authentication.Managers.AuthenticationManager));
+            var mgr = mgrObj.GetComponent<Authentication.Managers.AuthenticationManager>();
+            var mockService = new MockAsyncAuthService();
+
+            try
+            {
+                Authentication.Managers.AuthenticationManager.Instance = mgr;
+                mgr.SetAuthenticationService(mockService);
+
+                // 3 paralel InitializeAsync çağrısı -> tek initialization Task'ı paylaşmalı ve bitmeden true dönmemeli
+                var t1 = mgr.InitializeAsync();
+                var t2 = mgr.InitializeAsync();
+                var t3 = mgr.InitializeAsync();
+
+                Assert.IsFalse(t1.IsCompleted, "Başlatma tamamlanmadan Task tamamlanmış dönmemelidir.");
+                Assert.IsFalse(t2.IsCompleted, "İkinci paralel çağrı da aynı başlatmayı beklemelidir.");
+                Assert.AreEqual(1, mockService.InitializeCallCount, "Alttaki servis yalnızca 1 kez başlatılmalıdır.");
+
+                mockService.InitGate.SetResult(true);
+                bool r1 = System.Threading.Tasks.Task.Run(async () => await t1).GetAwaiter().GetResult();
+                bool r2 = System.Threading.Tasks.Task.Run(async () => await t2).GetAwaiter().GetResult();
+                bool r3 = System.Threading.Tasks.Task.Run(async () => await t3).GetAwaiter().GetResult();
+
+                Assert.IsTrue(r1 && r2 && r3);
+                Assert.IsTrue(mgr.IsInitialized);
+
+                // Önce yeni servis atandığında eskisinin Dispose edildiğini doğrula
+                var secondService = new MockAsyncAuthService();
+                mgr.SetAuthenticationService(secondService);
+                Assert.IsTrue(mockService.IsDisposed, "Yeni servis atandığında önceki servis Dispose edilmelidir.");
+
+                // Yönetici kapatıldığında aktif servisin Dispose edildiğini doğrula
+                mgr.Shutdown();
+                Assert.IsTrue(secondService.IsDisposed, "AuthenticationManager kapatıldığında aktif servis Dispose edilmelidir.");
+            }
+            finally
+            {
+                if (mgrObj != null) Object.DestroyImmediate(mgrObj);
+                Authentication.Managers.AuthenticationManager.Instance = prevInstance;
+            }
+        }
+
+        [Test]
+        public void B14_AuthenticationUIController_KeepsButtonsLocked_UntilSaveLoadAndTransitionComplete()
+        {
+            var uiObj = new GameObject("AuthUI_B14", typeof(RectTransform), typeof(Authentication.UI.AuthenticationUIController));
+            var ui = uiObj.GetComponent<Authentication.UI.AuthenticationUIController>();
+            var btnObj = new GameObject("GuestBtn", typeof(RectTransform), typeof(Button));
+            btnObj.transform.SetParent(uiObj.transform, false);
+            var guestBtn = btnObj.GetComponent<Button>();
+
+            try
+            {
+                var so = new SerializedObject(ui);
+                so.FindProperty("_btnGuestLogin").objectReferenceValue = guestBtn;
+                so.ApplyModifiedProperties();
+
+                var loadGate = new System.Threading.Tasks.TaskCompletionSource<bool>();
+                bool lockedDuringSaveLoad = false;
+
+                ui.PostLoginPrepareOverride = async () =>
+                {
+                    // Kayıt yüklenirken UI kilidinin hala aktif olduğunu doğrula
+                    lockedDuringSaveLoad = ui.IsProcessing && !guestBtn.interactable;
+                    await loadGate.Task;
+                };
+
+                var flowTask = ui.ProcessSignInFlowAsync(() =>
+                    System.Threading.Tasks.Task.FromResult(
+                        Authentication.Models.AuthenticationResult.CreateSuccess("uid_b14", Authentication.Models.AuthenticationProvider.Anonymous)));
+
+                // Kayıt yüklemesi sürerken kilidin açık kaldığını doğrula
+                Assert.IsTrue(ui.IsProcessing, "Kayıt yükleme bitmeden _isProcessing false olmamalıdır.");
+                Assert.IsFalse(guestBtn.interactable, "Kayıt yükleme bitmeden giriş butonu aktif olmamalıdır.");
+
+                loadGate.SetResult(true);
+                bool completed = System.Threading.Tasks.Task.Run(async () => await flowTask).GetAwaiter().GetResult();
+
+                Assert.IsTrue(completed);
+                Assert.IsTrue(lockedDuringSaveLoad, "PostLoginPrepareOverride sırasında buton kilidi aktif kalmalıydı.");
+                Assert.IsFalse(ui.IsProcessing, "Kayıt yükleme ve sahne hazırlığı bitince kilit açılmalıdır.");
+                Assert.IsTrue(guestBtn.interactable, "Akış tamamen bitince buton tekrar aktifleşmelidir.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(uiObj);
+            }
+        }
+        #endregion
         #endregion
     }
 }

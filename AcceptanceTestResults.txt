@@ -1,4 +1,4 @@
-✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (45/45)
+✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (47/47)
 
 Geçen Testler:
 ✔ I01_AcceptanceTest_PreparationPhase_SpawnsOnlyTowers_NoEnemies
@@ -46,3 +46,5 @@ Geçen Testler:
 ✔ B06_CombatCoordinates_ConsistentEncounterTimeAndRangeRatio_Across9x16_9x195_9x20
 ✔ I06_PlayerData_SavesAndRestores_ProgressionStarsPermanentUpgradesAndCurrency
 ✔ I06_GameManager_CaptureAndRestoreBoard_PreservesSlotTierUpgradeShieldAndHealth
+✔ B14_AuthenticationManager_ConcurrentInitialize_SharesSingleTask_AndDisposesCleanly
+✔ B14_AuthenticationUIController_KeepsButtonsLocked_UntilSaveLoadAndTransitionComplete

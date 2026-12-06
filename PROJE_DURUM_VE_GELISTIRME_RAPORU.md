@@ -335,6 +335,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 
 **Yapılacak:** Paylaşılan tek initialization Task, iptal/ömür yönetimi, giriş+kayıt+sahne hazırlığı bitene kadar işlem kilidi.
 
+**Güncelleme (6 Aralık 2026 — Tamamlandı, Kabul Testleri Geçti):** `IAuthenticationService` (`IDisposable` + `IsInitialized` + `CancellationToken` destekli `InitializeAsync`), `FirebaseAuthenticationService` (lock korumalı tek `_sharedInitTask`, hata/iptal sonrası yeniden deneme sıfırlaması, `Dispose()` ile `_auth.StateChanged` aboneliği temizliği), `AuthenticationManager` (paralel çağrılarda aynı `_sharedInitTask` paylaşımı, `Shutdown()`/`OnDestroy()` ömür temizliği, `SetAuthenticationService` DI desteği) ve `AuthenticationUIController` (`ProcessSignInFlowAsync` ile kayıt yükleme ve `TransitionToGame` bitene kadar `_isProcessing` + buton kilidi) güncellendi. Test durumu: `B14_AuthenticationManager_ConcurrentInitialize_SharesSingleTask_AndDisposesCleanly` ve `B14_AuthenticationUIController_KeepsButtonsLocked_UntilSaveLoadAndTransitionComplete` geçti.
+
 ### B15 — Şifreleme ve zaman koruması sınırlı — P2
 
 **Kanıt:** AES anahtar/IV kaynağa sabit yazılmış, her kayıt için aynı IV kullanılıyor; ayrı bütünlük doğrulaması yok. Zaman servisi çevrimdışı durumda cihaz saatine dönüyor.
@@ -352,6 +354,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 **Sınır:** Canlı Firebase kurallarının güvenli veya güvensiz olduğu bu incelemeden çıkarılamaz; kuralların repo içindeki sürümlenmiş karşılığı bulunamadı.
 
 **Güncelleme (4 Aralık 2026 — Kısmi / Doğrulama bekliyor):** `ProjectSettings/EditorBuildSettings.asset` sahne listesine `Assets/Scenes/Trail.unity` eklendi. Hedef mobil platform (`FIREBASE_ENABLED`) ve gerçek cihaz build doğrulaması açık (bkz. `YOL_HARITASI_VE_BUYUME_PLANI.md` Aşama 1 Madde 6).
+
+**Güncelleme (6 Aralık 2026 — İlk Mobil Test Build'i Tamamlandı):** `ProjectSettings/ProjectSettings.asset` içinde `Android` ve `iPhone` hedeflerine `FIREBASE_ENABLED` derleme sembolü ile `com.sortaxz.game` (`google-services.json` / `GoogleService-Info.plist` ile uyumlu) paket kimliği tanımlandı. `BuildTools.BuildAndroidTest` ile Android Development test APK'sı (`Builds/Android/MergeShooter_Test.apk`, ~51 MB, 158.0 sn) hatasız üretildi; yayın mağaza imzalaması ve sosyal SDK'lar Aşama 5 Madde 18'de tamamlanacaktır.
 
 ## 6. Henüz tamamlanmamış ürün özellikleri
 
@@ -698,3 +702,11 @@ Her çalışma oturumunun sonunda kısa bir devir notu bırak: **ne tamamlandı,
   - `GameManager.cs`: `CaptureBoardToPlayerData`, `RestoreBoardFromPlayerData`, `SaveBoardSnapshotToSaveManager`, `HandlePlayerDataLoaded` ve `TriggerVictory` üzerinden bölüm yıldızları, en yüksek açık seviye ve tahta kulelerinin (slot, tier, upgrade, kalkan, can) kaydı/geri kurulumu bağlandı.
 - **Doğrulanan Testler:** Unity Editor üzerinden `MergeShooterAcceptanceTests` **45/45 geçti** (2 yeni `İ06` kabul testi dahil).
 - **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 6** (`İ09`, `B14, B16` — Giriş kilidi ve ilk hedef platform build'i, önerilen model: `Gemini 4 Hydrogen (High)`).
+
+### 13.14 Oturum Devir Notu (6 Aralık 2026 — Aşama 1 Madde 6 & Aşama 1 Tamamlandı)
+
+- **Tamamlanan (`İ09`, `B14, B16`):**
+  - `B14`: `IAuthenticationService`, `FirebaseAuthenticationService`, `AuthenticationManager` ve `AuthenticationUIController` tek paylaşılan `InitializeAsync` Task'ı, `IDisposable`/`Shutdown()` ömür yönetimi ve kayıt yükleme + sahne hazırlığı bitene kadar UI işlem kilidiyle güncellendi.
+  - `B16`: `ProjectSettings.asset` içinde `Android` ve `iPhone` için `FIREBASE_ENABLED` ile `com.sortaxz.game` kimliği tanımlandı; `BuildTools.BuildAndroidTest` (`Builds/Android/MergeShooter_Test.apk`) başarıyla derlendi (158.0 sn).
+- **Doğrulanan Testler:** Unity batchmode `EditMode` üzerinde toplam **59/59 test geçti** (`MergeShooterAcceptanceTests` 47/47 + `SaveSystemResilienceTests` 12/12). **Aşama 1 (Madde 1–6) tamamen tamamlandı.**
+- **Sıradaki tek somut iş (Zorunlu Geçiş):** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Bölüm 4 — Madde 20 (`[Aşama 1.5]` Çift Katmanlı Yeni Para Sistemi)** — önerilen model: `Gemini 4 Neon (Medium)`.

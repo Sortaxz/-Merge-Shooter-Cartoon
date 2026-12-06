@@ -164,7 +164,9 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
+    Android: com.sortaxz.game
     Standalone: com.DefaultCompany.-Merge-Shooter-Cartoon
+    iPhone: com.sortaxz.game
   buildNumber:
     Standalone: 0
     VisionOS: 0
@@ -772,7 +774,9 @@ PlayerSettings:
   webWasm2023: 0
   webEnableSubmoduleStrippingCompatibility: 0
   scriptingDefineSymbols:
+    Android: FIREBASE_ENABLED
     Standalone: FIREBASE_ENABLED
+    iPhone: FIREBASE_ENABLED
   additionalCompilerArguments: {}
   platformArchitecture: {}
   scriptingBackend: {}

@@ -15,23 +15,27 @@ namespace Authentication.UI
         [SerializeField] private Button _btnGoogleLogin;
         [SerializeField] private Button _btnFacebookLogin;
         [SerializeField] private Button _btnAppleLogin;
-        
+
         [Header("Feedback UI")]
         [SerializeField] private GameObject _loadingIndicator;
-        [SerializeField] private Text _txtErrorMessage; // Veya TMP_Text
+        [SerializeField] private Text _txtErrorMessage;
 
-        // Screens are now managed via UIManager
-
-        // Events for external systems (e.g., animations, sound effects)
         public event Action OnAuthenticationStarted;
         public event Action<AuthenticationResult> OnAuthenticationCompleted;
         public event Action<string> OnAuthenticationFailed;
 
+        public bool IsProcessing => _isProcessing;
+
         private bool _isProcessing = false;
+        private bool _isDestroyed = false;
+
+        /// <summary>
+        /// Testlerde kayıt yükleme ve sahne geçişini deterministik doğrulamak için isteğe bağlı kancalar.
+        /// </summary>
+        public Func<Task> PostLoginPrepareOverride { get; set; }
 
         private void Start()
         {
-            // Bind buttons
             if (_btnGuestLogin != null) _btnGuestLogin.onClick.AddListener(OnGuestLoginClicked);
             if (_btnGoogleLogin != null) _btnGoogleLogin.onClick.AddListener(OnGoogleLoginClicked);
             if (_btnFacebookLogin != null) _btnFacebookLogin.onClick.AddListener(OnFacebookLoginClicked);
@@ -43,6 +47,8 @@ namespace Authentication.UI
 
         private void OnDestroy()
         {
+            _isDestroyed = true;
+
             if (_btnGuestLogin != null) _btnGuestLogin.onClick.RemoveListener(OnGuestLoginClicked);
             if (_btnGoogleLogin != null) _btnGoogleLogin.onClick.RemoveListener(OnGoogleLoginClicked);
             if (_btnFacebookLogin != null) _btnFacebookLogin.onClick.RemoveListener(OnFacebookLoginClicked);
@@ -51,88 +57,101 @@ namespace Authentication.UI
 
         public async void OnGuestLoginClicked()
         {
-            if (_isProcessing) return;
-
-            SetLoadingState(true);
-            OnAuthenticationStarted?.Invoke();
-            
-            AuthenticationResult result = await AuthenticationManager.Instance.SignInAsGuestAsync();
-            
-            HandleAuthenticationResult(result);
+            await ProcessSignInFlowAsync(() =>
+                AuthenticationManager.Instance != null
+                    ? AuthenticationManager.Instance.SignInAsGuestAsync()
+                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Anonymous, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
         }
 
         public async void OnGoogleLoginClicked()
         {
-            if (_isProcessing) return;
-
-            SetLoadingState(true);
-            OnAuthenticationStarted?.Invoke();
-            
-            // NOTE: When Google SDK is added, fetch token here first, then pass it to AuthenticationManager.
-            // string idToken = await GoogleSignIn.GetTokenAsync();
-            string fakeTokenToFailSafely = ""; 
-            
-            AuthenticationResult result = await AuthenticationManager.Instance.SignInWithGoogleAsync(fakeTokenToFailSafely);
-            
-            HandleAuthenticationResult(result);
+            string fakeTokenToFailSafely = "";
+            await ProcessSignInFlowAsync(() =>
+                AuthenticationManager.Instance != null
+                    ? AuthenticationManager.Instance.SignInWithGoogleAsync(fakeTokenToFailSafely)
+                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
         }
 
         public async void OnFacebookLoginClicked()
         {
-            if (_isProcessing) return;
-
-            SetLoadingState(true);
-            OnAuthenticationStarted?.Invoke();
-            
-            // NOTE: Fetch actual Facebook token here when SDK is available.
             string fakeTokenToFailSafely = "";
-
-            AuthenticationResult result = await AuthenticationManager.Instance.SignInWithFacebookAsync(fakeTokenToFailSafely);
-            
-            HandleAuthenticationResult(result);
+            await ProcessSignInFlowAsync(() =>
+                AuthenticationManager.Instance != null
+                    ? AuthenticationManager.Instance.SignInWithFacebookAsync(fakeTokenToFailSafely)
+                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
         }
 
         public async void OnAppleLoginClicked()
         {
-            if (_isProcessing) return;
+            string fakeIdToken = "";
+            string fakeNonce = "";
+            await ProcessSignInFlowAsync(() =>
+                AuthenticationManager.Instance != null
+                    ? AuthenticationManager.Instance.SignInWithAppleAsync(fakeIdToken, fakeNonce)
+                    : Task.FromResult(AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "INITIALIZATION_FAILED", "AuthenticationManager not found.")));
+        }
+
+        /// <summary>
+        /// Giriş + kayıt yükleme + sahne hazırlığı tamamen bitene kadar UI işlem kilidini (_isProcessing) korur (B14).
+        /// </summary>
+        public async Task<bool> ProcessSignInFlowAsync(Func<Task<AuthenticationResult>> signInAction)
+        {
+            if (_isProcessing || _isDestroyed || signInAction == null)
+                return false;
 
             SetLoadingState(true);
             OnAuthenticationStarted?.Invoke();
-            
-            // NOTE: Fetch actual Apple credential here when SDK is available.
-            string fakeIdToken = "";
-            string fakeNonce = "";
 
-            AuthenticationResult result = await AuthenticationManager.Instance.SignInWithAppleAsync(fakeIdToken, fakeNonce);
-            
-            HandleAuthenticationResult(result);
-        }
-
-        private async void HandleAuthenticationResult(AuthenticationResult result)
-        {
-            SetLoadingState(false);
-
-            if (result.Success)
+            try
             {
-                OnAuthenticationCompleted?.Invoke(result);
-                
-                // Login başarılı olduğunda Firebase'den kayıt verilerini çek ve Save Sistemine yansıt
-                if (SaveSystem.SaveManager.Instance != null)
+                AuthenticationResult result = await signInAction();
+                if (_isDestroyed) return false;
+
+                if (result != null && result.Success)
                 {
-                    await SaveSystem.SaveManager.Instance.LoadGameAsync();
+                    OnAuthenticationCompleted?.Invoke(result);
+
+                    // B14: Kayıt yükleme ve sahne hazırlığı bitene kadar buton kilidi AÇIK kalır.
+                    if (PostLoginPrepareOverride != null)
+                    {
+                        await PostLoginPrepareOverride();
+                    }
+                    else if (SaveSystem.SaveManager.Instance != null)
+                    {
+                        await SaveSystem.SaveManager.Instance.LoadGameAsync();
+                    }
+
+                    if (_isDestroyed) return false;
+
+                    TransitionToGame();
+                    return true;
                 }
 
-                TransitionToGame();
-            }
-            else
-            {
-                string friendlyMessage = GetFriendlyErrorMessage(result.ErrorCode);
+                string errorCode = result != null ? result.ErrorCode : "UNKNOWN";
+                AuthenticationProvider provider = result != null ? result.Provider : AuthenticationProvider.Anonymous;
+                string friendlyMessage = GetFriendlyErrorMessage(errorCode);
                 ShowError(friendlyMessage);
                 OnAuthenticationFailed?.Invoke(friendlyMessage);
-                
-                // Do NOT log the raw Firebase message or raw token strings directly to standard UI,
-                // but you can log them securely to a file or debug console.
-                Debug.LogWarning($"[AuthController] Login failed for {result.Provider}. Code: {result.ErrorCode}");
+                Debug.LogWarning($"[AuthController] Login failed for {provider}. Code: {errorCode}");
+                return false;
+            }
+            catch (Exception ex)
+            {
+                if (!_isDestroyed)
+                {
+                    string friendlyMessage = GetFriendlyErrorMessage("FIREBASE_ERR");
+                    ShowError(friendlyMessage);
+                    OnAuthenticationFailed?.Invoke(friendlyMessage);
+                    Debug.LogError($"[AuthController] Unexpected login exception: {ex.Message}");
+                }
+                return false;
+            }
+            finally
+            {
+                if (!_isDestroyed)
+                {
+                    SetLoadingState(false);
+                }
             }
         }
 
@@ -147,7 +166,6 @@ namespace Authentication.UI
                 case "INITIALIZATION_FAILED":
                     return "Sistem başlatılamadı. Lütfen oyunu yeniden başlatın.";
                 case "FIREBASE_ERR":
-                    // Firebase specific raw errors should be masked from the user
                     return "Sunucu ile bağlantı kurulamadı. Lütfen tekrar deneyin.";
                 default:
                     return "Bilinmeyen bir hata oluştu. Lütfen tekrar deneyin.";
@@ -157,18 +175,17 @@ namespace Authentication.UI
         private void SetLoadingState(bool isLoading)
         {
             _isProcessing = isLoading;
-            
+
             if (_loadingIndicator != null)
             {
                 _loadingIndicator.SetActive(isLoading);
             }
 
-            // Butonları kilitle / aç
             if (_btnGuestLogin != null) _btnGuestLogin.interactable = !isLoading;
             if (_btnGoogleLogin != null) _btnGoogleLogin.interactable = !isLoading;
             if (_btnFacebookLogin != null) _btnFacebookLogin.interactable = !isLoading;
             if (_btnAppleLogin != null) _btnAppleLogin.interactable = !isLoading;
-            
+
             if (isLoading)
             {
                 ClearError();
@@ -201,10 +218,8 @@ namespace Authentication.UI
             }
             else
             {
-                Debug.LogWarning("[AuthController] UIManager instance is missing! Cannot open GameUI screen.");
+                Debug.Log($"[AuthController] Oyuna giriş yapıldı! PlayerID: {(AuthenticationManager.Instance != null ? AuthenticationManager.Instance.PlayerId : string.Empty)}");
             }
-            
-            Debug.Log($"[AuthController] Oyuna giriş yapıldı! PlayerID: {AuthenticationManager.Instance.PlayerId}");
         }
     }
 }
