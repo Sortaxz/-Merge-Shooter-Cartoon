@@ -149,22 +149,42 @@ namespace Game
         }
 
         /// <summary>
+        /// Tüm sistem için tek ortak slot doluluk sorgusu (B13).
+        /// Dekoratif alt objeler (seçim çerçevesi, efekt, ikon) slotu dolu saymaz; yalnızca canlı ve aktif bir Tower slotu işgal eder.
+        /// </summary>
+        public static Tower GetOccupyingTower(Transform slot)
+        {
+            if (slot == null) return null;
+
+            Tower[] towers = slot.GetComponentsInChildren<Tower>(includeInactive: false);
+            for (int i = 0; i < towers.Length; i++)
+            {
+                Tower t = towers[i];
+                if (t != null && t.gameObject.activeInHierarchy &&
+                    (t.HealthController == null || !t.HealthController.IsDead))
+                {
+                    return t;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Tüm sistem için tek ortak slot boşluk kuralı (B13).
+        /// </summary>
+        public static bool IsSlotEmptyShared(Transform slot)
+        {
+            if (slot == null) return false;
+            return GetOccupyingTower(slot) == null;
+        }
+
+        /// <summary>
         /// Verilen slotun kule yerleşimi için boş olup olmadığını kontrol eder.
         /// </summary>
         public bool IsSlotEmpty(Transform slot)
         {
-            if (slot == null) return false;
-
-            // Slot içinde zaten bir Tower bileşeni varsa doludur
-            if (slot.GetComponentInChildren<Tower>() != null)
-                return false;
-
-            // Slotun çocuğu yoksa direkt boştur
-            if (slot.childCount == 0)
-                return true;
-
-            // Seçim çerçevesi, efekt gibi yardımcı objeler haricinde Tower yoksa boş kabul edilir
-            return true;
+            return IsSlotEmptyShared(slot);
         }
         #endregion
 
@@ -292,8 +312,12 @@ namespace Game
 
         private void RegisterTower(Tower tower)
         {
-            _createdTowers.Add(tower);
-            OnTowerCreated?.Invoke(tower);
+            if (tower == null) return;
+            if (!_createdTowers.Contains(tower))
+            {
+                _createdTowers.Add(tower);
+                OnTowerCreated?.Invoke(tower);
+            }
         }
         #endregion
 
@@ -465,17 +489,7 @@ namespace Game
 
         public Tower GetTowerAtSlot(Transform slot)
         {
-            if (slot == null) return null;
-
-            for (int i = 0; i < _createdTowers.Count; i++)
-            {
-                Tower tower = _createdTowers[i];
-                if (tower != null && tower.transform.parent == slot)
-                {
-                    return tower;
-                }
-            }
-            return slot.GetComponentInChildren<Tower>();
+            return GetOccupyingTower(slot);
         }
 
         public List<Tower> GetTowers(Predicate<Tower> predicate)
@@ -623,8 +637,8 @@ namespace Game
 
         public void CleanupDestroyedObjects()
         {
-            _createdTowers.RemoveAll(t => t == null);
-            _createdEnemies.RemoveAll(e => e == null);
+            _createdTowers.RemoveAll(t => t == null || !t.gameObject.activeSelf || (t.HealthController != null && t.HealthController.IsDead));
+            _createdEnemies.RemoveAll(e => e == null || !e.gameObject.activeSelf || (e.HealthController != null && e.HealthController.IsDead));
         }
 
         public void ClearTowers(bool destroyGameObjects = false)

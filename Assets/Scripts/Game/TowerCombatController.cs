@@ -91,10 +91,12 @@ namespace Game
             get
             {
                 float baseBeam = beamEffect != null ? beamEffect.DefaultBeamLength : 1100f;
-                if (tower == null || tower.Data == null || tower.Data.AttackRange <= 0f)
-                    return baseBeam;
+                float rawRange = (tower == null || tower.Data == null || tower.Data.AttackRange <= 0f)
+                    ? baseBeam
+                    : Mathf.Clamp(tower.Data.AttackRange * attackRangeToPixelScale, 800f, 2200f);
 
-                return Mathf.Clamp(tower.Data.AttackRange * attackRangeToPixelScale, 800f, 2200f);
+                float roadScale = CombatCoordinateSpace.GetRoadHeightScaleForLane(GetTowerLaneIndex());
+                return rawRange * roadScale;
             }
         }
         public float FireRate => tower != null && tower.Data != null ? Mathf.Max(0.01f, tower.Data.FireRate) : 1f;
@@ -371,14 +373,14 @@ namespace Game
                     return false;
             }
 
-            // 2. Kuleye göre lokal Y konumu kontrolü (Namludan yukarıda ve ışın menzili içinde olmalı)
-            Vector3 localPos = transform.InverseTransformPoint(enemy.transform.position);
-            if (localPos.y <= 5f || localPos.y > maxBeamRange)
+            // 2. Kuleye göre ortak Canvas referans uzayında bağıl Y/X konumu (B06: ekran DPI/oran ve kule ölçeğinden bağımsız)
+            Vector2 relPos = CombatCoordinateSpace.GetRelativePositionInCanvasUnits(transform, enemy.transform);
+            if (relPos.y <= 5f || relPos.y > maxBeamRange)
                 return false;
 
             // 3. Yatay hiza kontrolü (Işın genişliği sınırları)
             float beamTolerance = beamEffect != null ? Mathf.Max(beamEffect.BeamWidth * 2f, 80f) : 80f;
-            if (Mathf.Abs(localPos.x) > beamTolerance)
+            if (Mathf.Abs(relPos.x) > beamTolerance)
                 return false;
 
             return true;
@@ -411,10 +413,10 @@ namespace Game
                     Enemy e = enemiesInLane[i];
                     if (!IsTargetInBeam(e)) continue;
 
-                    Vector3 localPos = transform.InverseTransformPoint(e.transform.position);
-                    if (localPos.y < minDistance)
+                    Vector2 relPos = CombatCoordinateSpace.GetRelativePositionInCanvasUnits(transform, e.transform);
+                    if (relPos.y < minDistance)
                     {
-                        minDistance = localPos.y;
+                        minDistance = relPos.y;
                         closest = e;
                     }
                 }
@@ -431,10 +433,10 @@ namespace Game
                         Enemy e = allEnemies[i];
                         if (!IsTargetInBeam(e)) continue;
 
-                        Vector3 localPos = transform.InverseTransformPoint(e.transform.position);
-                        if (localPos.y < minDistance)
+                        Vector2 relPos = CombatCoordinateSpace.GetRelativePositionInCanvasUnits(transform, e.transform);
+                        if (relPos.y < minDistance)
                         {
-                            minDistance = localPos.y;
+                            minDistance = relPos.y;
                             closest = e;
                         }
                     }

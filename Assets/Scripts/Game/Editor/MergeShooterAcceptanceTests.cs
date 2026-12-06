@@ -1626,6 +1626,125 @@ namespace Tests
             Assert.AreEqual(1, _gameManager.GameFactory.TowerCount, "Eski iki kule GameFactory'den temizlenip yalnızca yeni kule kalmalıdır.");
         }
         #endregion
+
+        #region B06, B12, B13 Kabul Testleri: Koordinat Tutarlılığı, Factory Temizliği ve Tek Slot Kuralı
+        [Test]
+        public void B13_SlotOccupancy_DecorativeChildrenAndDeadTowers_DoNotBlockSlot_InBothManagerAndFactory()
+        {
+            Transform slot = _gridSlots[0];
+
+            // Dekoratif alt obje (seçim çerçevesi / VFX) ekle -> slot yine de boş kabul edilmeli
+            GameObject deco = new GameObject("SelectionOutline_VFX", typeof(RectTransform));
+            deco.transform.SetParent(slot, false);
+
+            Assert.IsTrue(_gameManager.IsSlotEmpty(slot), "Dekoratif çocuk GameManager.IsSlotEmpty sonucunu bloke etmemeli.");
+            Assert.IsTrue(_gameManager.GameFactory.IsSlotEmpty(slot), "Dekoratif çocuk GameFactory.IsSlotEmpty sonucunu bloke etmemeli.");
+
+            // Canlı kule yerleşince her iki kaynak da dolu dönmeli
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, slot);
+            tower.MovementController.SetCurrentSlot(slot, animate: false, snapImmediate: true);
+
+            Assert.IsFalse(_gameManager.IsSlotEmpty(slot), "Canlı kule varken GameManager.IsSlotEmpty false dönmeli.");
+            Assert.IsFalse(_gameManager.GameFactory.IsSlotEmpty(slot), "Canlı kule varken GameFactory.IsSlotEmpty false dönmeli.");
+            Assert.AreEqual(tower, _gameManager.GameFactory.GetTowerAtSlot(slot));
+
+            // Kule pasifleştirilince her iki kaynak da tekrar boş dönmeli
+            tower.gameObject.SetActive(false);
+            Assert.IsTrue(_gameManager.IsSlotEmpty(slot), "Pasif kule slotu bloke etmemeli.");
+            Assert.IsTrue(_gameManager.GameFactory.IsSlotEmpty(slot), "Pasif kule GameFactory'de slotu bloke etmemeli.");
+        }
+
+        [Test]
+        public void B12_FactoryLifecycle_RemovesUnitsOnTowerDeathRecycleAndEnemyDeath()
+        {
+            _gameManager.StartCombatPhase();
+
+            // 1. Kule ölümü -> GameFactory'den kaldırılmalı
+            Tower activeTower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _activeSlots[0]);
+            activeTower.MovementController.SetCurrentSlot(_activeSlots[0], animate: false, snapImmediate: true);
+            Assert.AreEqual(1, _gameManager.GameFactory.TowerCount);
+
+            activeTower.HealthController.TakeDamage(activeTower.Data.MaxHealth + activeTower.Data.Armor + 100f);
+            Assert.AreEqual(0, _gameManager.GameFactory.TowerCount, "Ölen kule GameFactory listesinden temizlenmeli.");
+
+            // 2. Kule geri dönüşümü -> GameFactory'den kaldırılmalı
+            GameObject areaObj = new GameObject("ActionArea_B12", typeof(RectTransform), typeof(ActionAreaController));
+            ActionAreaController area = areaObj.GetComponent<ActionAreaController>();
+            Tower gridTower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Assert.AreEqual(1, _gameManager.GameFactory.TowerCount);
+
+            area.RecycleTower(gridTower);
+            Assert.AreEqual(0, _gameManager.GameFactory.TowerCount, "Recycle edilen kule GameFactory listesinden temizlenmeli.");
+            Object.DestroyImmediate(areaObj);
+
+            // 3. Düşman ölümü -> GameFactory'den kaldırılmalı
+            Enemy enemy = _gameManager.CreateEnemy(_enemyDataSO, Vector3.zero, _roads[0]);
+            Assert.IsNotNull(enemy);
+            Assert.AreEqual(1, _gameManager.GameFactory.EnemyCount);
+
+            enemy.HealthController.TakeDamage(enemy.Data.MaxHealth + 1000f);
+            Assert.AreEqual(0, _gameManager.GameFactory.EnemyCount, "Ölen düşman GameFactory listesinden temizlenmeli.");
+        }
+
+        [Test]
+        public void B06_CombatCoordinates_ConsistentEncounterTimeAndRangeRatio_Across9x16_9x195_9x20()
+        {
+            // Gerçek sahnedeki Canvas kökünü simüle et (farklı DPI / CanvasScaler ölçeklerini test etmek için)
+            Canvas testCanvas = _mockCanvasObj.GetComponent<Canvas>();
+            if (testCanvas == null) testCanvas = _mockCanvasObj.AddComponent<Canvas>();
+            testCanvas.renderMode = RenderMode.WorldSpace;
+
+            float[] roadHeights = { 900f, 1125f, 1170f }; // 9:16, 9:19.5, 9:20
+            float[] canvasScales = { 1.0f, 1.0833f, 1.3333f };
+
+            float expectedEncounterTime = -1f;
+            float expectedEnemyRangeRatio = -1f;
+            float expectedTowerRangeRatio = -1f;
+
+            RectTransform road0 = _roads[0].GetComponent<RectTransform>();
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _activeSlots[0]);
+            tower.MovementController.SetCurrentSlot(_activeSlots[0], animate: false, snapImmediate: true);
+
+            Enemy enemy = _gameManager.CreateEnemy(_enemyDataSO, Vector3.zero, _roads[0]);
+            Assert.IsNotNull(enemy);
+
+            for (int i = 0; i < roadHeights.Length; i++)
+            {
+                float h = roadHeights[i];
+                road0.sizeDelta = new Vector2(160f, h);
+                _mockCanvasObj.transform.localScale = Vector3.one * canvasScales[i];
+
+                // Düşmanı koridor üzerinde yeniden başlat
+                enemy.MovementController.Initialize(enemy, _roads[0], 0);
+
+                float travelDistance = h - enemy.MovementController.EffectiveStoppingDistance;
+                float encounterTime = travelDistance / enemy.MovementController.CurrentSpeed;
+                float enemyRangeRatio = enemy.CombatController.AttackRange / h;
+                float towerRangeRatio = tower.CombatController.EffectiveBeamRangePixels / h;
+
+                // Canvas ölçeğinden bağımsız mesafe kontrolü
+                enemy.transform.localPosition = Vector3.zero;
+                tower.transform.position = enemy.transform.position + Vector3.down * (300f * canvasScales[i]);
+                float measuredCanvasDist = enemy.CombatController.GetDistanceToTower(tower);
+                Assert.AreEqual(300f, measuredCanvasDist, 1.0f, $"DPI/Canvas ölçeği ({canvasScales[i]}) mesafe ölçümünü bozmamalı.");
+
+                if (i == 0)
+                {
+                    expectedEncounterTime = encounterTime;
+                    expectedEnemyRangeRatio = enemyRangeRatio;
+                    expectedTowerRangeRatio = towerRangeRatio;
+                }
+                else
+                {
+                    Assert.AreEqual(expectedEncounterTime, encounterTime, 0.01f, $"Ekran oranı #{i} için karşılaşma süresi 9:16 ile tutarlı olmalı.");
+                    Assert.AreEqual(expectedEnemyRangeRatio, enemyRangeRatio, 0.005f, $"Ekran oranı #{i} için düşman ilk atış menzil oranı tutarlı olmalı.");
+                    Assert.AreEqual(expectedTowerRangeRatio, towerRangeRatio, 0.005f, $"Ekran oranı #{i} için kule menzil oranı tutarlı olmalı.");
+                }
+            }
+
+            _mockCanvasObj.transform.localScale = Vector3.one;
+        }
+        #endregion
         #endregion
     }
 }

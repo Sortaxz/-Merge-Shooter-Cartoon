@@ -1387,6 +1387,7 @@ namespace UI
             OnTowerRecycled?.Invoke(tower, refund);
             Debug.Log($"[{nameof(ActionAreaController)}] Kule geri dönüştürüldü ({tower.name}, Tier {tower.Data?.Tier}) -> +{refund} Altın iade edildi!");
 
+            GameManager.Instance?.GameFactory?.RemoveTower(tower);
             tower.transform.SetParent(null);
             tower.gameObject.SetActive(false);
             GameManager.Instance?.NotifyBoardSlotsChanged();

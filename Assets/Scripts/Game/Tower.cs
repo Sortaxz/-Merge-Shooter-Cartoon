@@ -184,6 +184,7 @@ namespace Game
         {
             data = towerData;
             EnsureControllers();
+            RegisterEvents();
 
             if (healthController != null)
             {
@@ -240,6 +241,8 @@ namespace Game
 
         private void RegisterEvents()
         {
+            UnregisterEvents();
+
             if (healthController != null)
             {
                 healthController.OnDeath += HandleDeath;
@@ -287,7 +290,8 @@ namespace Game
                 }
             }
 
-            // İlgili slotu boşaltıp kuleyi sahneden kaldırma
+            // İlgili slotu boşaltıp kuleyi factory listesinden ve sahneden kaldır (B12)
+            GameManager.Instance?.GameFactory?.RemoveTower(this);
             if (movementController != null && movementController.CurrentSlot != null)
             {
                 transform.SetParent(null);

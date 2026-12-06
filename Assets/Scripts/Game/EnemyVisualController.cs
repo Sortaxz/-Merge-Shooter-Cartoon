@@ -494,7 +494,11 @@ namespace Game
                 Debug.Log($"[{nameof(EnemyVisualController)}] {enemy.Data.EnemyName} öldü! Kazanılan Ödül: +{enemy.Data.GoldReward} Altın, +{enemy.Data.ScoreReward} Skor.");
             }
 
-            // Düşmanı sahneden kaldır veya havuza gönder
+            // Düşmanı factory listesinden ve sahneden kaldır (B12)
+            if (enemy != null)
+            {
+                GameManager.Instance?.GameFactory?.RemoveEnemy(enemy);
+            }
             gameObject.SetActive(false);
         }
     }

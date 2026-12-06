@@ -81,11 +81,15 @@ namespace Game
             {
                 float min = minAttackRange > 10f ? minAttackRange : 350f;
                 float mult = rangeScaleMultiplier > 1f ? rangeScaleMultiplier : 250f;
-                if (enemy != null && enemy.Data != null)
-                {
-                    return Mathf.Max(min, enemy.Data.AttackRange * mult);
-                }
-                return min;
+                float baseRange = (enemy != null && enemy.Data != null)
+                    ? Mathf.Max(min, enemy.Data.AttackRange * mult)
+                    : min;
+
+                float roadScale = enemy != null && enemy.MovementController != null
+                    ? enemy.MovementController.RoadHeightScale
+                    : CombatCoordinateSpace.GetRoadHeightScaleForLane(_laneIndex);
+
+                return baseRange * roadScale;
             }
         }
         public float FireRate => enemy != null && enemy.Data != null ? Mathf.Max(0.1f, enemy.Data.FireRate) : 1f;
@@ -357,17 +361,7 @@ namespace Game
         public float GetDistanceToTower(Tower tower)
         {
             if (tower == null) return float.MaxValue;
-
-            Canvas canvas = GetComponentInParent<Canvas>();
-            if (canvas != null)
-            {
-                Camera cam = canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-                Vector2 screenEnemy = RectTransformUtility.WorldToScreenPoint(cam, transform.position);
-                Vector2 screenTower = RectTransformUtility.WorldToScreenPoint(cam, tower.transform.position);
-                return Vector2.Distance(screenEnemy, screenTower);
-            }
-
-            return Vector2.Distance(transform.position, tower.transform.position);
+            return CombatCoordinateSpace.GetDistanceInCanvasUnits(transform, tower.transform);
         }
 
         private bool IsTargetInRange(Tower tower)

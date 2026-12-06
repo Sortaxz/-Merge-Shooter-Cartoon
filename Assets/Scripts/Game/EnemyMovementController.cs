@@ -71,7 +71,9 @@ namespace Game
             set => moveDirection = value.normalized;
         }
         public float BaseSpeed => enemy != null && enemy.Data != null ? enemy.Data.MoveSpeed : 2f;
-        public float CurrentSpeed => BaseSpeed * speedMultiplier * _currentSpeedBonus;
+        public float RoadHeightScale => CombatCoordinateSpace.GetRoadHeightScale(_roadRect);
+        public float EffectiveStoppingDistance => stoppingDistance * RoadHeightScale;
+        public float CurrentSpeed => BaseSpeed * speedMultiplier * _currentSpeedBonus * RoadHeightScale;
         public Transform TargetTransform
         {
             get => _targetTransform;
@@ -111,7 +113,7 @@ namespace Game
                 float roadHeight = _roadRect.rect.height;
                 if (roadHeight > 50f)
                 {
-                    float bottomLimit = _roadRect.rect.yMin + stoppingDistance;
+                    float bottomLimit = _roadRect.rect.yMin + EffectiveStoppingDistance;
                     if (_rectTransform.anchoredPosition.y <= bottomLimit)
                     {
                         _rectTransform.anchoredPosition = new Vector2(_rectTransform.anchoredPosition.x, bottomLimit);
@@ -123,11 +125,11 @@ namespace Game
                 }
             }
 
-            // 2. Hedef kontrolü ve durma mesafesi (Harici hedef atanmışsa)
+            // 2. Hedef kontrolü ve durma mesafesi (Harici hedef atanmışsa — ortak Canvas referans uzayında)
             if (_targetTransform != null)
             {
-                float dist = Vector3.Distance(transform.position, _targetTransform.position);
-                if (dist <= stoppingDistance)
+                float dist = CombatCoordinateSpace.GetDistanceInCanvasUnits(transform, _targetTransform);
+                if (dist <= EffectiveStoppingDistance)
                 {
                     HasReachedEndOfRoad = true;
                     StopMoving();

@@ -1102,6 +1102,11 @@ namespace Game
 
         private void HandleEnemyDeath(Enemy enemy)
         {
+            if (enemy != null)
+            {
+                GameFactory?.RemoveEnemy(enemy);
+            }
+
             if (enemy != null && _livingEnemies.Contains(enemy))
             {
                 _livingEnemies.Remove(enemy);
@@ -1390,17 +1395,14 @@ namespace Game
         }
 
         /// <summary>
-        /// Verilen slotun kule yerleşimi için boş olup olmadığını kontrol eder.
+        /// Verilen slotun kule yerleşimi için boş olup olmadığını ortak kurala göre kontrol eder (B13).
         /// </summary>
         public bool IsSlotEmpty(Transform slot)
         {
             if (slot == null) return false;
+            if (IsSlotDestroyed(slot)) return false;
 
-            Tower tower = slot.GetComponentInChildren<Tower>();
-            if (tower != null && tower.gameObject.activeSelf)
-                return false;
-
-            return true;
+            return global::Game.GameFactory.IsSlotEmptyShared(slot);
         }
 
         /// <summary>

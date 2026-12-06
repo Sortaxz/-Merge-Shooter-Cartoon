@@ -259,6 +259,8 @@ Kaynak: [DiskSaveStorage](Assets/Scripts/SaveSystem/Storage/DiskSaveStorage.cs),
 
 **Kabul ölçütü:** Farklı ekran oranlarında aynı kule/düşman eşleşmesinin ilk atış mesafesi ve karşılaşma süresi tutarlı olmalı.
 
+**Güncelleme (6 Aralık 2026 — Tamamlandı, Kabul Testleri Geçti):** `CombatCoordinateSpace` yardımcı sınıfı oluşturuldu; kule (`TowerCombatController`) ve düşman (`EnemyCombatController`, `EnemyMovementController`) mesafe/bağıl konum hesapları `Canvas.scaleFactor` ve ekran DPI'sından bağımsız ortak kök Canvas referans uzayına (`GetDistanceInCanvasUnits`, `GetRelativePositionInCanvasUnits`) sabitlendi. `GetRoadHeightScale` ile 9:16 (900 ref px), 9:19.5 ve 9:20 koridor yüksekliklerinde düşman karşılaşma süresi ve kule/düşman oransal ilk atış menzili eşitlendi. Değişen/eklenen dosyalar: `CombatCoordinateSpace.cs`, `EnemyMovementController.cs`, `EnemyCombatController.cs`, `TowerCombatController.cs`, `MergeShooterAcceptanceTests.cs`. Test durumu: `B06_CombatCoordinates_ConsistentEncounterTimeAndRangeRatio_Across9x16_9x195_9x20` dahil **43/43 kabul testi geçti**.
+
 ### B07 — Düşman hedef bulunca durma/yeniden hareket etme zinciri eksik — P1
 
 **Kanıt:** Hareket kontrolcüsünün hedef alanına atama ve savaş hedef değişim olayına abone bulunamadı.
@@ -313,6 +315,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 
 **Yapılacak:** Aktif/kayıtlı/ölü durumlarını ayırmak, yaşam döngüsünde listeleri güncellemek; havuzlama eklenirse yeniden başlatma sözleşmesini kurmak.
 
+**Güncelleme (6 Aralık 2026 — Tamamlandı, Kabul Testleri Geçti):** Kule ölümü (`Tower.HandleDeath`), kule geri dönüşümü (`ActionAreaController.RecycleTower`), kule merge (`GameManager.MergeTowers`) ve düşman ölümü (`GameManager.HandleEnemyDeath`, `EnemyVisualController.FinishDeath`) akışları `GameFactory.RemoveTower` / `RemoveEnemy` ile bağlandı. `GameFactory.CleanupDestroyedObjects()` ölü ve pasif nesneleri de temizleyecek şekilde güncellendi; `RegisterTower` tekrar kayıt koruması eklendi ve `Tower.Initialize` olay aboneliği idempotent hale getirildi. Test durumu: `B12_FactoryLifecycle_RemovesUnitsOnTowerDeathRecycleAndEnemyDeath` geçti.
+
 ### B13 — Slot doluluk kuralları iki yerde farklı — P2
 
 **Kanıt:** `GameManager.IsSlotEmpty`, Tower yoksa bile çocuk nesne bulunmasını dolu sayıyor. `GameFactory.IsSlotEmpty`, Tower olmayan dekoratif çocukları boş kabul ediyor.
@@ -320,6 +324,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 **Yapılacak:** Tek bir slot bileşeni ve ortak doluluk kaynağı kullanmak. Slot kimliği, alan türü ve dolu birim referansı buradan yönetilmeli.
 
 **Kabul ölçütü:** Seçim çerçevesi veya efekt eklenmesi boş slota kule üretimini engellememeli.
+
+**Güncelleme (6 Aralık 2026 — Tamamlandı, Kabul Testleri Geçti):** `GameFactory.GetOccupyingTower` ve `GameFactory.IsSlotEmptyShared` tek ortak kaynak olarak tanımlandı; hem `GameManager.IsSlotEmpty` hem `GameFactory.IsSlotEmpty` hem de `GameFactory.GetTowerAtSlot` bu kuralı kullanıyor. Dekoratif alt objeler (seçim çerçevesi, VFX, ikon) ve pasif/ölü kuleler slotu bloke etmiyor. Test durumu: `B13_SlotOccupancy_DecorativeChildrenAndDeadTowers_DoNotBlockSlot_InBothManagerAndFactory` geçti.
 
 ### B14 — Giriş başlatma ve UI işlem kilidi tutarlı değil — P2
 
@@ -673,3 +679,12 @@ Her çalışma oturumunun sonunda kısa bir devir notu bırak: **ne tamamlandı,
 - **Tamamlanan (`İ04`, `B05`):** `GameManager.MergeTowers` ve `CanMergeTowers` merkezi doğrulama + `MaxMergeTier = 10` + tier eşitliği + sıkı üst-tier asset kontrolü + create-before-destroy rollback garantisiyle yenilendi; `TowerMovementController.CanMergeWith` merkezileştirildi ve `Tower.HandleMerge` başarısız merge'de `SnapBackToOriginalSlot` ile kaynak kuleyi koruyacak şekilde güncellendi.
 - **Doğrulanan Testler:** Unity Editor üzerinden `MergeShooterAcceptanceTests` **40/40 geçti** (6 yeni B05 kabul testi dahil: Tier 10+10, farklı tier, eksik `TowerDataSO`, eksik/geçersiz prefab, imha edilmiş/null slot, tam can + `GameFactory` temizliği).
 - **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 4** (`İ02, İ03`, `B06, B12, B13` — Savaş koordinatı/ekran oranı tutarlılığı, tek slot doluluk kuralı ve Factory temizliği, önerilen model: `Gemini 4 Neon (Medium)`).
+
+### 13.12 Oturum Devir Notu (6 Aralık 2026 — Aşama 1 Madde 4)
+
+- **Tamamlanan (`İ02, İ03`, `B06, B12, B13`):**
+  - `B06`: `CombatCoordinateSpace` ile kule/düşman menzil, mesafe ve hareket hızları ortak kök Canvas referans uzayına ve koridor yükseklik ölçeğine sabitlendi (9:16, 9:19.5, 9:20 tutarlılığı).
+  - `B13`: `GameFactory.IsSlotEmptyShared` / `GetOccupyingTower` tek ortak slot doluluk kaynağı olarak `GameManager.IsSlotEmpty` ve `GameFactory.IsSlotEmpty` içinde birleştirildi.
+  - `B12`: Kule ölümü, geri dönüşümü, merge ve düşman ölümü `GameFactory.RemoveTower` / `RemoveEnemy` temizliğine bağlandı; `CleanupDestroyedObjects()` pasif/ölü birimleri de temizliyor.
+- **Doğrulanan Testler:** Unity Editor üzerinden `MergeShooterAcceptanceTests` **43/43 geçti** (3 yeni B06/B12/B13 kabul testi dahil).
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 5** (`İ06` — İlerleme ve sahne durumunu `PlayerData` ile kaydetme ve geri kurma, önerilen model: `Gemini 4 Neon (Medium)`).
