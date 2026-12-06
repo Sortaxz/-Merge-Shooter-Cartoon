@@ -688,3 +688,13 @@ Her çalışma oturumunun sonunda kısa bir devir notu bırak: **ne tamamlandı,
   - `B12`: Kule ölümü, geri dönüşümü, merge ve düşman ölümü `GameFactory.RemoveTower` / `RemoveEnemy` temizliğine bağlandı; `CleanupDestroyedObjects()` pasif/ölü birimleri de temizliyor.
 - **Doğrulanan Testler:** Unity Editor üzerinden `MergeShooterAcceptanceTests` **43/43 geçti** (3 yeni B06/B12/B13 kabul testi dahil).
 - **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 5** (`İ06` — İlerleme ve sahne durumunu `PlayerData` ile kaydetme ve geri kurma, önerilen model: `Gemini 4 Neon (Medium)`).
+
+### 13.13 Oturum Devir Notu (6 Aralık 2026 — Aşama 1 Madde 5)
+
+- **Tamamlanan (`İ06`):**
+  - `PlayerData` (`DataModels.cs`): `HighestUnlockedLevel`, `CurrentLevelNumber`, `LevelStars`, `PermanentUpgrades`, `BoardTowers` (`SavedBoardTowerData`) ve `RecordLevelCompletion` / `GetLevelStars` / `GetTotalStars` / `SetPermanentUpgradeLevel` metotları geriye dönük uyumlu olarak eklendi.
+  - `SaveManager.cs`: `OnPlayerDataLoaded` / `OnAnyPlayerDataLoaded` olayları, `RecordLevelVictory` ve `SetPermanentUpgradeLevel` / `GetPermanentUpgradeLevel` eklendi.
+  - `CurrencyManager.cs`: `SaveManager.OnAnyPlayerDataLoaded` aboneliği ve `ApplyFromPlayerData` ile açılışta/hesap değişiminde bakiye + HUD otomatik geri kurulumu bağlandı.
+  - `GameManager.cs`: `CaptureBoardToPlayerData`, `RestoreBoardFromPlayerData`, `SaveBoardSnapshotToSaveManager`, `HandlePlayerDataLoaded` ve `TriggerVictory` üzerinden bölüm yıldızları, en yüksek açık seviye ve tahta kulelerinin (slot, tier, upgrade, kalkan, can) kaydı/geri kurulumu bağlandı.
+- **Doğrulanan Testler:** Unity Editor üzerinden `MergeShooterAcceptanceTests` **45/45 geçti** (2 yeni `İ06` kabul testi dahil).
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 6** (`İ09`, `B14, B16` — Giriş kilidi ve ilk hedef platform build'i, önerilen model: `Gemini 4 Hydrogen (High)`).

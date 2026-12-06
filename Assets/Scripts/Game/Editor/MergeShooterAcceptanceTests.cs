@@ -1745,6 +1745,132 @@ namespace Tests
             _mockCanvasObj.transform.localScale = Vector3.one;
         }
         #endregion
+
+        #region İ06 Kabul Testleri: PlayerData İlerleme ve Sahne Durumu Kaydetme / Geri Kurma
+        [Test]
+        public void I06_PlayerData_SavesAndRestores_ProgressionStarsPermanentUpgradesAndCurrency()
+        {
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"MergeShooterI06_{Guid.NewGuid():N}");
+            int savedGoldPref = PlayerPrefs.GetInt("Player_Gold", 250);
+            int savedGemsPref = PlayerPrefs.GetInt("Player_Gems", 10);
+            GameObject cmObj = new GameObject("CurrencyManager_I06", typeof(CurrencyManager));
+
+            try
+            {
+                var disk = new SaveSystem.Storage.DiskSaveStorage(tempDir);
+                var saveSystem = new SaveSystem.Core.DefaultSaveSystem(
+                    new SaveSystem.Serialization.JsonSerializer(),
+                    new SaveSystem.Encryption.AesEncryptor("MySuperSecretKeyForSaveFile12345", "MySuperSecretIV0"),
+                    disk);
+
+                var original = new SaveSystem.Models.PlayerData
+                {
+                    OwnerPlayerId = "player_i06",
+                    Revision = 3,
+                    Currency = 1850,
+                    Gems = 120
+                };
+                original.RecordLevelCompletion(1, 2);
+                original.RecordLevelCompletion(1, 3); // 3 yıldıza yükselmeli
+                original.RecordLevelCompletion(1, 1); // 3 yıldız düşmemeli
+                original.RecordLevelCompletion(2, 2); // HighestUnlockedLevel = 3 olmalı
+                original.SetPermanentUpgradeLevel("Meta_BaseDamage", 4);
+                original.SetPermanentUpgradeLevel("Meta_StartingGold", 2);
+
+                Assert.IsTrue(saveSystem.Save(original, "PlayerData_player_i06"));
+
+                // Yeniden açılış simülasyonu: diskten yeni nesneye yükle
+                var reloaded = saveSystem.Load<SaveSystem.Models.PlayerData>("PlayerData_player_i06");
+                Assert.IsNotNull(reloaded);
+                Assert.AreEqual(3, reloaded.HighestUnlockedLevel, "HighestUnlockedLevel korunmalı.");
+                Assert.AreEqual(3, reloaded.GetLevelStars(1), "En yüksek bölüm yıldızı düşürülmeden korunmalı.");
+                Assert.AreEqual(2, reloaded.GetLevelStars(2));
+                Assert.AreEqual(5, reloaded.GetTotalStars());
+                Assert.AreEqual(4, reloaded.GetPermanentUpgradeLevel("Meta_BaseDamage"));
+                Assert.AreEqual(2, reloaded.GetPermanentUpgradeLevel("Meta_StartingGold"));
+
+                CurrencyManager cm = cmObj.GetComponent<CurrencyManager>();
+                cm.ApplyFromPlayerData(reloaded);
+                Assert.AreEqual(1850, cm.CurrentGold, "Gold bakiyesi PlayerData'dan geri kurulmalı.");
+                Assert.AreEqual(120, cm.CurrentGems, "Gems bakiyesi PlayerData'dan geri kurulmalı.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(cmObj);
+                PlayerPrefs.SetInt("Player_Gold", savedGoldPref);
+                PlayerPrefs.SetInt("Player_Gems", savedGemsPref);
+                if (System.IO.Directory.Exists(tempDir))
+                {
+                    System.IO.Directory.Delete(tempDir, true);
+                }
+            }
+        }
+
+        [Test]
+        public void I06_GameManager_CaptureAndRestoreBoard_PreservesSlotTierUpgradeShieldAndHealth()
+        {
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"MergeShooterBoard_{Guid.NewGuid():N}");
+            try
+            {
+                TowerDataSO tier2Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_02");
+                GameObject tier2Prefab = Resources.Load<GameObject>("Prefabs/Towers/Tower2_Prefab") ?? _towerPrefab;
+                Assert.IsNotNull(tier2Data);
+
+                _gameManager.CurrentLevelNumber = 4;
+
+                // Grid Slot 3'e Tier 2 (Upgrade Lv.3, Shield Lv.2) kule yerleştir
+                Tower gridTower = _gameManager.GameFactory.CreateTower(tier2Prefab, tier2Data, _gridSlots[3]);
+                gridTower.MovementController.SetCurrentSlot(_gridSlots[3], animate: false, snapImmediate: true);
+                gridTower.UpgradeController.ApplyUpgradeToLevel(3);
+                gridTower.Data.ShieldLevel = 2;
+
+                // Active Slot 1'e Tier 1 hasarlı (55 HP) kule yerleştir
+                Tower activeTower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _activeSlots[1]);
+                activeTower.MovementController.SetCurrentSlot(_activeSlots[1], animate: false, snapImmediate: true);
+                activeTower.Data.CurrentHealth = 55f;
+
+                // Tahtayı PlayerData'ya kaydet ve diske yaz
+                var data = new SaveSystem.Models.PlayerData { Revision = 1 };
+                int captured = _gameManager.CaptureBoardToPlayerData(data);
+                Assert.AreEqual(2, captured, "2 kule yakalanmalı.");
+
+                var disk = new SaveSystem.Storage.DiskSaveStorage(tempDir);
+                var saveSystem = new SaveSystem.Core.DefaultSaveSystem(
+                    new SaveSystem.Serialization.JsonSerializer(),
+                    new SaveSystem.Encryption.AesEncryptor("MySuperSecretKeyForSaveFile12345", "MySuperSecretIV0"),
+                    disk);
+                Assert.IsTrue(saveSystem.Save(data, "PlayerData_board"));
+
+                // Kapat/aç simülasyonu: diskten oku ve tahtayı geri kur
+                var reloaded = saveSystem.Load<SaveSystem.Models.PlayerData>("PlayerData_board");
+                _gameManager.CurrentLevelNumber = 1;
+
+                int restored = _gameManager.RestoreBoardFromPlayerData(reloaded);
+                Assert.AreEqual(2, restored, "2 kule tahtaya geri kurulmalı.");
+                Assert.AreEqual(4, _gameManager.CurrentLevelNumber, "Kayıtlı bölüm numarası geri kurulmalı.");
+
+                Tower restoredGrid = _gameManager.GameFactory.GetTowerAtSlot(_gridSlots[3]);
+                Assert.IsNotNull(restoredGrid, "Grid Slot 3'teki kule geri kurulmalı.");
+                Assert.AreEqual(2, restoredGrid.Data.Tier);
+                Assert.AreEqual(3, restoredGrid.UpgradeLevel);
+                Assert.AreEqual(2, restoredGrid.Data.ShieldLevel);
+
+                Tower restoredActive = _gameManager.GameFactory.GetTowerAtSlot(_activeSlots[1]);
+                Assert.IsNotNull(restoredActive, "Active Slot 1'deki kule geri kurulmalı.");
+                Assert.AreEqual(1, restoredActive.Data.Tier);
+                Assert.AreEqual(55f, restoredActive.Data.CurrentHealth, 0.01f);
+
+                Assert.IsTrue(_gameManager.IsSlotEmpty(_gridSlots[0]), "Boş bırakılan slotlar boş kalmalı.");
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(tempDir))
+                {
+                    System.IO.Directory.Delete(tempDir, true);
+                }
+            }
+        }
+        #endregion
         #endregion
     }
 }

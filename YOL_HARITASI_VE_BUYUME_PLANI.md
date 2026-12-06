@@ -4,8 +4,8 @@
 **Amaç:** [`PROJE_DURUM_VE_GELISTIRME_RAPORU.md`](PROJE_DURUM_VE_GELISTIRME_RAPORU.md) içindeki tüm teknik bulguları (`B01–B16`, `İ00–İ10`, `Aşama A–D`) ve [`YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md`](YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md) kapsamındaki 13 yeni özelliği tek bir sıralı planda, kredi maliyetini koruyan yapay zekâ model atamalarıyla birleştirmek.
 
 > **TEK YETKİLİ YÜRÜTME KAYNAĞI VE AKTİF DURUM**
-> * **Şu Anki Sıradaki Aşama / İşlem:** **Aşama 1 — Madde 5** (`İ06`: İlerleme ve sahne durumunu `PlayerData` ile kaydetme ve geri kurma — `HighestUnlockedLevel`, bölüm yıldızları, bakiye ve kalıcı yükseltmeler)
-> * **Önerilen Model:** `Gemini 4 Neon (Medium)`
+> * **Şu Anki Sıradaki Aşama / İşlem:** **Aşama 1 — Madde 6** (`İ09`, `B14, B16`: Giriş kilidi — tek paylaşılan `InitializeAsync` Task'ı ve UI kilidi — + hedef mobil platform `FIREBASE_ENABLED` ve ilk temiz test build'i)
+> * **Önerilen Model:** `Gemini 4 Hydrogen (High)`
 > * **Yapay Zekâ Talimatı:** Kullanıcı *"sıradaki aşama nedir?"* dediğinde bu kutudaki (ve Bölüm 3'teki `Kesin Yürütme Sırası` listesindeki `[ ]` işaretli ilk) maddeyi, aşamasını ve modelini söyle. Kullanıcı *"yap"* dediğinde doğrudan o tek maddeyi uygula, `[x]` yap, bu kutuyu bir sonraki `[ ]` maddeye güncelle ve [`PROJE_DURUM_VE_GELISTIRME_RAPORU.md`](PROJE_DURUM_VE_GELISTIRME_RAPORU.md) dosyasını da senkronize et.
 
 ---
@@ -38,7 +38,7 @@ Aşağıdaki tablo, rapordaki tüm teknik bulguların (`B01–B16`) ve aşamalar
 | **B02, B04, B15** | Hesap ayrımı, bozuk kayıt/yedek kurtarma, şifreleme bütünlüğü (`İ01`) | **Aşama 1 — Madde 2** | Tamamlandı (46/46 test geçti) |
 | **B05** | Güvenli birleştirme: max tier, eşitlik ve rollback koruması (`İ04`) | **Aşama 1 — Madde 3** | Tamamlandı (40/40 kabul testi geçti) |
 | **B06, B12, B13** | Ekran oranı/koordinat tutarlılığı, Factory temizliği, tek slot doluluk kuralı (`İ02, İ03`) | **Aşama 1 — Madde 4** | Tamamlandı (43/43 kabul testi geçti) |
-| **İ06** | Sahneyi / ilerlemeyi `PlayerData` ile kaydetme ve geri kurma | **Aşama 1 — Madde 5** | Yapılacak |
+| **İ06** | Sahneyi / ilerlemeyi `PlayerData` ile kaydetme ve geri kurma | **Aşama 1 — Madde 5** | Tamamlandı (45/45 kabul testi geçti) |
 | **B14, B16** | Giriş başlatma/UI kilidi, platform sembolleri ve mobil build (`İ09`) | **Aşama 1 — Madde 6** (ilk build) & **Aşama 5 — Madde 18** (yayın) | Yapılacak |
 | **Aşama B / İ07–İ08** | Sürtünmesiz açılış, öğretici, görsel/işitsel geri bildirim (SFX/VFX) | **Aşama 2 — Madde 7–9** | Yapılacak |
 | **Aşama C / Bölüm 8.1** | Koridor tehlike öngörüsü, kule rolleri (`ApplySlow`/AoE), boss mekanikleri | **Aşama 3 — Madde 10–12** | Yapılacak |
@@ -83,7 +83,7 @@ Kredi maliyetini minimumda tutup kod kalitesini korumak için her maddeye işin 
   * Farklı ekran oranlarında (9:16, 9:19.5, 9:20) kule/düşman menzil ve hız tutarlılığını doğrula, gerekirse ortak koordinat ölçeğine sabitle (`B06`).
   * `GameManager.IsSlotEmpty` ve `GameFactory.IsSlotEmpty` doluluk kurallarını tek ortak kuralda birleştir (`B13`).
   * Ölüm ve merge sonrasında `GameFactory` listelerinden pasif/silinmiş birimlerin temizlenmesini bağla (`B12`).
-- [ ] **5. İlerleme ve Sahne Durumunu `PlayerData` ile Geri Kurma (`İ06`)** — `Model: Gemini 4 Neon (Medium)`
+- [x] **5. İlerleme ve Sahne Durumunu `PlayerData` ile Geri Kurma (`İ06`)** — `Model: Gemini 4 Neon (Medium)`
   * `HighestUnlockedLevel`, bölüm yıldızları, bakiye (`Gold`/`Gems`) ve kalıcı yükseltmeleri `PlayerData` üzerinden kaydet ve oyun açılışında otomatik geri yükle.
 - [ ] **6. Giriş Kilidi ve İlk Hedef Platform Build'i (`İ09`, `B14, B16`)** — `Model: Gemini 4 Hydrogen (High)`
   * `AuthenticationManager` / `FirebaseAuthenticationService` içinde tek paylaşılan `InitializeAsync` Task'ı ve kayıt yüklenene kadar UI işlem kilidi ekle (`B14`).

@@ -28,6 +28,12 @@ namespace SaveSystem
         public bool HasUnresolvedCloudError => _hasUnresolvedCloudError;
         public int PendingCloudUploadCount => _cloudSyncStorage != null ? _cloudSyncStorage.PendingUploadCount : 0;
 
+        /// <summary>
+        /// Kayıt başarıyla yüklendiğinde (açılış veya hesap değişimi sonrası) tetiklenir (İ06).
+        /// </summary>
+        public event Action<PlayerData> OnPlayerDataLoaded;
+        public static event Action<PlayerData> OnAnyPlayerDataLoaded;
+
         private bool _isLoaded = false;
         private bool _hasUnresolvedCloudError = false;
         private string _loadedUserId = string.Empty;
@@ -164,18 +170,54 @@ namespace SaveSystem
             _loadedUserId = activeUserId;
             _isLoaded = true;
 
-            Debug.Log($"[SaveManager] Yükleme tamamlandı (Durum: {_lastLoadStatus}, Rev: {CurrentPlayerData.Revision}, Currency: {CurrentPlayerData.Currency})");
+            Debug.Log($"[SaveManager] Yükleme tamamlandı (Durum: {_lastLoadStatus}, Rev: {CurrentPlayerData.Revision}, Lvl: {CurrentPlayerData.HighestUnlockedLevel}, Currency: {CurrentPlayerData.Currency})");
 
             if (CurrentPlayerData.LastExitTime != DateTime.MinValue)
             {
                 Debug.Log($"[SaveManager] Son çıkış zamanı: {CurrentPlayerData.LastExitTime:u}");
             }
 
+            OnPlayerDataLoaded?.Invoke(CurrentPlayerData);
+            OnAnyPlayerDataLoaded?.Invoke(CurrentPlayerData);
+
             // Kuyrukta bekleyen başarısız bulut yüklemeleri varsa çevrimiçiyken gönder
             if (PendingCloudUploadCount > 0 && Application.internetReachability != NetworkReachability.NotReachable)
             {
                 _ = FlushPendingCloudSyncAsync();
             }
+        }
+
+        /// <summary>
+        /// Bölüm zaferini (yıldız + açılan en yüksek seviye) PlayerData üzerine kaydeder (İ06).
+        /// </summary>
+        public void RecordLevelVictory(int levelNumber, int stars, bool autoSave = true)
+        {
+            if (CurrentPlayerData == null) return;
+            CurrentPlayerData.RecordLevelCompletion(levelNumber, stars);
+
+            if (autoSave && _isLoaded && !_hasUnresolvedCloudError)
+            {
+                _ = SaveGameAsync();
+            }
+        }
+
+        /// <summary>
+        /// Kalıcı meta yükseltme seviyesini PlayerData üzerinde günceller (İ06).
+        /// </summary>
+        public void SetPermanentUpgradeLevel(string upgradeKey, int level, bool autoSave = true)
+        {
+            if (CurrentPlayerData == null || string.IsNullOrWhiteSpace(upgradeKey)) return;
+            CurrentPlayerData.SetPermanentUpgradeLevel(upgradeKey, level);
+
+            if (autoSave && _isLoaded && !_hasUnresolvedCloudError)
+            {
+                _ = SaveGameAsync();
+            }
+        }
+
+        public int GetPermanentUpgradeLevel(string upgradeKey)
+        {
+            return CurrentPlayerData != null ? CurrentPlayerData.GetPermanentUpgradeLevel(upgradeKey) : 0;
         }
 
         public async Task SaveGameAsync()

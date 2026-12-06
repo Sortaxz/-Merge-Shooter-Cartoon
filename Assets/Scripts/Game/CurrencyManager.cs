@@ -3,6 +3,7 @@ using UnityEngine;
 using Game.Data;
 using SaveSystem;
 using SaveSystem.Models;
+using SaveSystem.Models;
 
 namespace Game
 {
@@ -74,6 +75,16 @@ namespace Game
             NotifyCurrencies();
         }
 
+        private void OnEnable()
+        {
+            SaveManager.OnAnyPlayerDataLoaded += ApplyFromPlayerData;
+        }
+
+        private void OnDisable()
+        {
+            SaveManager.OnAnyPlayerDataLoaded -= ApplyFromPlayerData;
+        }
+
         private void OnDestroy()
         {
             if (Instance == this)
@@ -83,14 +94,42 @@ namespace Game
         }
 
         /// <summary>
+        /// SaveManager yüklemesi tamamlandığında bakiyeyi PlayerData'dan geri kurar ve HUD'u günceller (İ06).
+        /// </summary>
+        public void ApplyFromPlayerData(PlayerData data)
+        {
+            if (data == null) return;
+
+            int prevGold = currentGold;
+            int prevGems = currentGems;
+
+            // Hiç kaydedilmemiş sıfır hesapta başlangıç bakiyesini EconomySettings'ten ata
+            if (data.Revision == 0 && data.Currency == 0 && data.Gems == 0)
+            {
+                EconomySettingsSO settings = EconomySettings;
+                data.Currency = settings != null ? settings.StartingGold : initialGold;
+                data.Gems = settings != null ? settings.StartingGems : initialGems;
+            }
+
+            currentGold = Mathf.Max(0, data.Currency);
+            currentGems = Mathf.Max(0, data.Gems);
+
+            PlayerPrefs.SetInt("Player_Gold", currentGold);
+            PlayerPrefs.SetInt("Player_Gems", currentGems);
+            PlayerPrefs.Save();
+
+            OnGoldChanged?.Invoke(currentGold, currentGold - prevGold);
+            OnGemsChanged?.Invoke(currentGems, currentGems - prevGems);
+        }
+
+        /// <summary>
         /// SaveManager üzerinden veya yerel kayıttan para birimlerini yükler.
         /// </summary>
         public void LoadCurrencies()
         {
-            if (SaveManager.Instance != null && SaveManager.Instance.CurrentPlayerData != null)
+            if (SaveManager.Instance != null && SaveManager.Instance.IsLoaded && SaveManager.Instance.CurrentPlayerData != null)
             {
-                currentGold = SaveManager.Instance.CurrentPlayerData.Currency;
-                currentGems = SaveManager.Instance.CurrentPlayerData.Gems;
+                ApplyFromPlayerData(SaveManager.Instance.CurrentPlayerData);
             }
             else
             {

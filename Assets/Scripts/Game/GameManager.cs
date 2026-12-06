@@ -511,8 +511,14 @@ namespace Game
             return SetLevelByNumber(levelNumber);
         }
 
+        private void OnEnable()
+        {
+            SaveSystem.SaveManager.OnAnyPlayerDataLoaded += HandlePlayerDataLoaded;
+        }
+
         private void OnDisable()
         {
+            SaveSystem.SaveManager.OnAnyPlayerDataLoaded -= HandlePlayerDataLoaded;
             StopPreparationCoroutine();
             StopAllSpawning();
         }
@@ -1179,10 +1185,24 @@ namespace Game
 
             if (CurrencyManager.Instance != null)
             {
-                CurrencyManager.Instance.AddGold(result.TotalGoldReward);
+                CurrencyManager.Instance.AddGold(result.TotalGoldReward, false);
                 if (result.TotalGemReward > 0)
                 {
-                    CurrencyManager.Instance.AddGems(result.TotalGemReward);
+                    CurrencyManager.Instance.AddGems(result.TotalGemReward, false);
+                }
+            }
+
+            // İ06: Bölüm zaferini (yıldız, HighestUnlockedLevel) ve güncel bakiyeyi PlayerData'ya kaydet
+            if (SaveSystem.SaveManager.Instance != null)
+            {
+                SaveSystem.SaveManager.Instance.RecordLevelVictory(currentLevelNumber, result.Stars, autoSave: false);
+                if (SaveSystem.SaveManager.Instance.CurrentPlayerData != null)
+                {
+                    CaptureBoardToPlayerData(SaveSystem.SaveManager.Instance.CurrentPlayerData);
+                }
+                if (SaveSystem.SaveManager.Instance.IsLoaded)
+                {
+                    _ = SaveSystem.SaveManager.Instance.SaveGameAsync();
                 }
             }
 
@@ -2664,9 +2684,219 @@ namespace Game
 
             OnTowerSpawned?.Invoke(mergedTower);
             NotifyBoardSlotsChanged();
+            SaveBoardSnapshotToSaveManager(autoSave: false);
             Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}, Upgrade Lv.{mergedTower.UpgradeLevel}) oluşturuldu!");
 
             return mergedTower;
+        }
+        #endregion
+
+        #region İ06 — PlayerData İlerleme ve Sahne Durumu Kaydetme / Geri Kurma
+        public int HighestUnlockedLevel => SaveSystem.SaveManager.Instance != null && SaveSystem.SaveManager.Instance.CurrentPlayerData != null
+            ? Mathf.Max(1, SaveSystem.SaveManager.Instance.CurrentPlayerData.HighestUnlockedLevel)
+            : Mathf.Max(1, currentLevelNumber);
+
+        private void HandlePlayerDataLoaded(SaveSystem.Models.PlayerData data)
+        {
+            if (data == null) return;
+
+            if (loadLevelOnStart && data.CurrentLevelNumber >= 1 && data.CurrentLevelNumber != currentLevelNumber)
+            {
+                SetLevelByNumber(data.CurrentLevelNumber);
+            }
+
+            if (data.BoardTowers != null && data.BoardTowers.Count > 0 &&
+                (CurrentPhase == GamePhase.None || CurrentPhase == GamePhase.Preparation))
+            {
+                RestoreBoardFromPlayerData(data);
+            }
+        }
+
+        /// <summary>
+        /// Mevcut sahne tahtasındaki (MergeGrid + ActiveSlots) tüm kuleleri, seviyelerini, upgrade/kalkan
+        /// durumlarını ve mevcut bölüm numarasını PlayerData modeline anlık görüntü olarak yazar (İ06).
+        /// </summary>
+        public int CaptureBoardToPlayerData(SaveSystem.Models.PlayerData data)
+        {
+            if (data == null) return 0;
+
+            if (data.BoardTowers == null)
+                data.BoardTowers = new List<SaveSystem.Models.SavedBoardTowerData>();
+            else
+                data.BoardTowers.Clear();
+
+            data.CurrentLevelNumber = Mathf.Max(1, currentLevelNumber);
+            if (currentLevelNumber > data.HighestUnlockedLevel)
+            {
+                data.HighestUnlockedLevel = currentLevelNumber;
+            }
+
+            int captured = 0;
+
+            if (gridSlots != null)
+            {
+                for (int i = 0; i < gridSlots.Length; i++)
+                {
+                    Tower t = global::Game.GameFactory.GetOccupyingTower(gridSlots[i]);
+                    if (t != null && t.Data != null)
+                    {
+                        data.BoardTowers.Add(CreateSavedTowerEntry(t, isActiveSlot: false, slotIndex: i));
+                        captured++;
+                    }
+                }
+            }
+
+            if (activeSlots != null)
+            {
+                for (int i = 0; i < activeSlots.Count; i++)
+                {
+                    if (IsActiveSlotDestroyed(i)) continue;
+                    Tower t = global::Game.GameFactory.GetOccupyingTower(activeSlots[i]);
+                    if (t != null && t.Data != null)
+                    {
+                        data.BoardTowers.Add(CreateSavedTowerEntry(t, isActiveSlot: true, slotIndex: i));
+                        captured++;
+                    }
+                }
+            }
+
+            return captured;
+        }
+
+        /// <summary>
+        /// PlayerData içindeki bölüm ilerlemesini ve kayıtlı tahta kulelerini (slot, tier, upgrade, kalkan, can) sahneye geri kurar (İ06).
+        /// </summary>
+        public int RestoreBoardFromPlayerData(SaveSystem.Models.PlayerData data)
+        {
+            if (data == null) return 0;
+
+            if (data.CurrentLevelNumber >= 1)
+            {
+                currentLevelNumber = data.CurrentLevelNumber;
+            }
+
+            InitializeGridSlots();
+            InitializeEnemyRoadsAndSlots();
+            if (GameFactory == null)
+            {
+                InitializeGameFactory();
+            }
+
+            // Mevcut tahtadaki eski kuleleri güvenli temizle (hem GameFactory hem slot hiyerarşisinden)
+            if (GameFactory != null)
+            {
+                var existing = GameFactory.GetAllTowers(onlyActive: false);
+                for (int i = 0; i < existing.Count; i++)
+                {
+                    Tower old = existing[i];
+                    if (old != null)
+                    {
+                        GameFactory.RemoveTower(old);
+                        old.transform.SetParent(null);
+                        old.gameObject.SetActive(false);
+                        SafeDestroy(old.gameObject);
+                    }
+                }
+            }
+
+            if (data.BoardTowers == null || data.BoardTowers.Count == 0)
+            {
+                NotifyBoardSlotsChanged();
+                return 0;
+            }
+
+            int restored = 0;
+            for (int i = 0; i < data.BoardTowers.Count; i++)
+            {
+                var entry = data.BoardTowers[i];
+                if (entry == null) continue;
+
+                Transform targetSlot = null;
+                if (entry.IsActiveSlot)
+                {
+                    if (activeSlots != null && entry.SlotIndex >= 0 && entry.SlotIndex < activeSlots.Count && !IsActiveSlotDestroyed(entry.SlotIndex))
+                    {
+                        targetSlot = activeSlots[entry.SlotIndex];
+                    }
+                }
+                else
+                {
+                    if (gridSlots != null && entry.SlotIndex >= 0 && entry.SlotIndex < gridSlots.Length)
+                    {
+                        targetSlot = gridSlots[entry.SlotIndex];
+                    }
+                }
+
+                if (targetSlot == null || !IsSlotEmpty(targetSlot))
+                    continue;
+
+                int clampedTier = Mathf.Clamp(entry.Tier, 1, MaxMergeTier);
+                if (!TryResolveNextTierAssets(clampedTier, out TowerDataSO tierDataSO, out GameObject tierPrefab, out _))
+                    continue;
+
+                Tower tower = GameFactory.CreateTower(tierPrefab, tierDataSO, targetSlot);
+                if (tower == null) continue;
+
+                if (tower.MovementController != null)
+                {
+                    tower.MovementController.SetCurrentSlot(targetSlot, animate: false, snapImmediate: true);
+                }
+
+                if (entry.UpgradeLevel > 1 && tower.UpgradeController != null)
+                {
+                    tower.UpgradeController.ApplyUpgradeToLevel(entry.UpgradeLevel);
+                }
+
+                if (tower.Data != null)
+                {
+                    if (!string.IsNullOrEmpty(entry.TowerId))
+                    {
+                        tower.Data.Id = entry.TowerId;
+                    }
+
+                    if (entry.ShieldLevel > 0)
+                    {
+                        tower.Data.ShieldLevel = Mathf.Clamp(entry.ShieldLevel, 0, tower.Data.MaxShieldLevel);
+                    }
+
+                    if (entry.CurrentHealth > 0f)
+                    {
+                        tower.Data.CurrentHealth = Mathf.Clamp(entry.CurrentHealth, 1f, tower.Data.MaxHealth);
+                        tower.HealthController?.Initialize(tower);
+                    }
+                }
+
+                restored++;
+            }
+
+            NotifyBoardSlotsChanged();
+            return restored;
+        }
+
+        public void SaveBoardSnapshotToSaveManager(bool autoSave = false)
+        {
+            if (SaveSystem.SaveManager.Instance == null || SaveSystem.SaveManager.Instance.CurrentPlayerData == null)
+                return;
+
+            CaptureBoardToPlayerData(SaveSystem.SaveManager.Instance.CurrentPlayerData);
+            if (autoSave && SaveSystem.SaveManager.Instance.IsLoaded)
+            {
+                _ = SaveSystem.SaveManager.Instance.SaveGameAsync();
+            }
+        }
+
+        private static SaveSystem.Models.SavedBoardTowerData CreateSavedTowerEntry(Tower tower, bool isActiveSlot, int slotIndex)
+        {
+            return new SaveSystem.Models.SavedBoardTowerData
+            {
+                TowerId = tower.Data.Id,
+                IsActiveSlot = isActiveSlot,
+                SlotIndex = slotIndex,
+                Tier = tower.Data.Tier,
+                UpgradeLevel = tower.UpgradeController != null ? tower.UpgradeController.CurrentUpgradeLevel : 1,
+                ShieldLevel = tower.Data.ShieldLevel,
+                CurrentHealth = tower.Data.CurrentHealth
+            };
         }
         #endregion
 

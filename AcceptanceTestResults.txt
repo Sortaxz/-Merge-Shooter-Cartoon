@@ -1,4 +1,4 @@
-✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (43/43)
+✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (45/45)
 
 Geçen Testler:
 ✔ I01_AcceptanceTest_PreparationPhase_SpawnsOnlyTowers_NoEnemies
@@ -44,3 +44,5 @@ Geçen Testler:
 ✔ B13_SlotOccupancy_DecorativeChildrenAndDeadTowers_DoNotBlockSlot_InBothManagerAndFactory
 ✔ B12_FactoryLifecycle_RemovesUnitsOnTowerDeathRecycleAndEnemyDeath
 ✔ B06_CombatCoordinates_ConsistentEncounterTimeAndRangeRatio_Across9x16_9x195_9x20
+✔ I06_PlayerData_SavesAndRestores_ProgressionStarsPermanentUpgradesAndCurrency
+✔ I06_GameManager_CaptureAndRestoreBoard_PreservesSlotTierUpgradeShieldAndHealth
