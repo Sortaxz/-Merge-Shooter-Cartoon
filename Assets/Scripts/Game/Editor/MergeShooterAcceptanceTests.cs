@@ -1472,6 +1472,160 @@ namespace Tests
             Object.DestroyImmediate(areaObj);
         }
         #endregion
+
+        #region B05 / İ04 Kabul Testleri: Güvenli Birleştirme (Merge) Korumaları
+        [Test]
+        public void B05_MergeTowers_Tier10MaxTier_RejectsAndPreservesBothTowers()
+        {
+            TowerDataSO tier10Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_10");
+            GameObject tier10Prefab = Resources.Load<GameObject>("Prefabs/Towers/Tower10_Prefab") ?? _towerPrefab;
+            Assert.IsNotNull(tier10Data, "TowerData_10 asset bulunmalıdır.");
+
+            Tower t1 = _gameManager.GameFactory.CreateTower(tier10Prefab, tier10Data, _gridSlots[0]);
+            Tower t2 = _gameManager.GameFactory.CreateTower(tier10Prefab, tier10Data, _gridSlots[1]);
+            t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+            t2.MovementController.SetCurrentSlot(_gridSlots[1], animate: false, snapImmediate: true);
+
+            Assert.IsFalse(_gameManager.CanMergeTowers(t1, t2, out var reason));
+            Assert.AreEqual(GameManager.TowerMergeFailureReason.MaxTierReached, reason);
+
+            Tower merged = _gameManager.MergeTowers(t1, t2);
+
+            Assert.IsNull(merged, "Tier 10 + Tier 10 birleştirilememelidir.");
+            Assert.AreEqual(GameManager.TowerMergeFailureReason.MaxTierReached, _gameManager.LastMergeFailureReason);
+            Assert.IsTrue(t1 != null && t1.gameObject.activeInHierarchy, "Kaynak Tier 10 kule korunmalıdır.");
+            Assert.IsTrue(t2 != null && t2.gameObject.activeInHierarchy, "Hedef Tier 10 kule korunmalıdır.");
+            Assert.AreEqual(_gridSlots[0], t1.transform.parent);
+            Assert.AreEqual(_gridSlots[1], t2.transform.parent);
+        }
+
+        [Test]
+        public void B05_MergeTowers_DifferentTiers_RejectsAndPreservesBothTowers()
+        {
+            TowerDataSO tier2Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_02");
+            Assert.IsNotNull(tier2Data, "TowerData_02 asset bulunmalıdır.");
+
+            Tower t1 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Tower t2 = _gameManager.GameFactory.CreateTower(_towerPrefab, tier2Data, _gridSlots[1]);
+            t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+            t2.MovementController.SetCurrentSlot(_gridSlots[1], animate: false, snapImmediate: true);
+
+            Tower merged = _gameManager.MergeTowers(t1, t2);
+
+            Assert.IsNull(merged, "Farklı tier kuleler (Tier 1 + Tier 2) birleştirilememelidir.");
+            Assert.AreEqual(GameManager.TowerMergeFailureReason.TierMismatch, _gameManager.LastMergeFailureReason);
+            Assert.IsTrue(t1 != null && t1.gameObject.activeInHierarchy);
+            Assert.IsTrue(t2 != null && t2.gameObject.activeInHierarchy);
+            Assert.AreEqual(_gridSlots[0], t1.transform.parent);
+            Assert.AreEqual(_gridSlots[1], t2.transform.parent);
+        }
+
+        [Test]
+        public void B05_MergeTowers_MissingNextTierData_RejectsAndPreservesBothTowers()
+        {
+            Tower t1 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Tower t2 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[1]);
+            t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+            t2.MovementController.SetCurrentSlot(_gridSlots[1], animate: false, snapImmediate: true);
+
+            _gameManager.MergeAssetResolverOverride = _ => (null, _towerPrefab);
+            try
+            {
+                Tower merged = _gameManager.MergeTowers(t1, t2);
+
+                Assert.IsNull(merged, "Üst tier TowerDataSO eksikse merge iptal edilmelidir.");
+                Assert.AreEqual(GameManager.TowerMergeFailureReason.MissingNextTierData, _gameManager.LastMergeFailureReason);
+                Assert.IsTrue(t1 != null && t1.gameObject.activeInHierarchy);
+                Assert.IsTrue(t2 != null && t2.gameObject.activeInHierarchy);
+                Assert.AreEqual(_gridSlots[0], t1.transform.parent);
+                Assert.AreEqual(_gridSlots[1], t2.transform.parent);
+            }
+            finally
+            {
+                _gameManager.MergeAssetResolverOverride = null;
+            }
+        }
+
+        [Test]
+        public void B05_MergeTowers_MissingOrInvalidNextTierPrefab_RejectsAndPreservesBothTowers()
+        {
+            TowerDataSO tier2Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_02");
+            Tower t1 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Tower t2 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[1]);
+            t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+            t2.MovementController.SetCurrentSlot(_gridSlots[1], animate: false, snapImmediate: true);
+
+            // Tower bileşeni olmayan sahte prefab ile dene
+            GameObject invalidPrefab = new GameObject("NotATowerPrefab");
+            _gameManager.MergeAssetResolverOverride = _ => (tier2Data, invalidPrefab);
+            try
+            {
+                Tower merged = _gameManager.MergeTowers(t1, t2);
+
+                Assert.IsNull(merged, "Geçersiz/eksik üst tier prefab ile merge iptal edilmelidir.");
+                Assert.AreEqual(GameManager.TowerMergeFailureReason.MissingNextTierPrefab, _gameManager.LastMergeFailureReason);
+                Assert.IsTrue(t1 != null && t1.gameObject.activeInHierarchy);
+                Assert.IsTrue(t2 != null && t2.gameObject.activeInHierarchy);
+            }
+            finally
+            {
+                _gameManager.MergeAssetResolverOverride = null;
+                Object.DestroyImmediate(invalidPrefab);
+            }
+        }
+
+        [Test]
+        public void B05_MergeTowers_InvalidOrDestroyedTargetSlot_RejectsAndPreservesBothTowers()
+        {
+            _gameManager.StartCombatPhase();
+
+            Tower t1 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Tower t2 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _activeSlots[0]);
+            t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+            t2.MovementController.SetCurrentSlot(_activeSlots[0], animate: false, snapImmediate: true);
+
+            // Hedef aktif slot imha edilmişse merge reddedilmeli
+            _gameManager.DestroyActiveSlot(0);
+            Tower mergedDestroyed = _gameManager.MergeTowers(t1, t2);
+            Assert.IsNull(mergedDestroyed, "İmha edilmiş koridor slotunda merge reddedilmelidir.");
+            Assert.AreEqual(GameManager.TowerMergeFailureReason.DestroyedTargetSlot, _gameManager.LastMergeFailureReason);
+            Assert.IsTrue(t1 != null && t1.gameObject.activeInHierarchy);
+
+            // Geçersiz (null) slot durumunda merge reddedilmeli
+            Tower t3 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[2]);
+            t3.transform.SetParent(null);
+            typeof(TowerMovementController)
+                .GetField("currentSlot", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?.SetValue(t3.MovementController, null);
+
+            Tower mergedNullSlot = _gameManager.MergeTowers(t1, t3);
+            Assert.IsNull(mergedNullSlot, "Null hedef slotta merge reddedilmelidir.");
+            Assert.AreEqual(GameManager.TowerMergeFailureReason.InvalidTargetSlot, _gameManager.LastMergeFailureReason);
+            Assert.IsTrue(t1 != null && t1.gameObject.activeInHierarchy);
+            Assert.IsTrue(t3 != null && t3.gameObject.activeInHierarchy);
+        }
+
+        [Test]
+        public void B05_MergeTowers_ValidMerge_RestoresFullHealthAndRemovesOldTowersFromFactory()
+        {
+            Tower t1 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            Tower t2 = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[1]);
+            t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+            t2.MovementController.SetCurrentSlot(_gridSlots[1], animate: false, snapImmediate: true);
+
+            // Hasarlı iki kuleyi birleştir
+            t1.Data.CurrentHealth = t1.Data.MaxHealth * 0.25f;
+            t2.Data.CurrentHealth = t2.Data.MaxHealth * 0.50f;
+
+            Tower merged = _gameManager.MergeTowers(t1, t2);
+
+            Assert.IsNotNull(merged);
+            Assert.AreEqual(GameManager.TowerMergeFailureReason.None, _gameManager.LastMergeFailureReason);
+            Assert.AreEqual(2, merged.Data.Tier);
+            Assert.AreEqual(merged.Data.MaxHealth, merged.Data.CurrentHealth, 0.01f, "Ürün kuralı: Birleşen kule tam canla doğmalıdır.");
+            Assert.AreEqual(1, _gameManager.GameFactory.TowerCount, "Eski iki kule GameFactory'den temizlenip yalnızca yeni kule kalmalıdır.");
+        }
+        #endregion
         #endregion
     }
 }

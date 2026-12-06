@@ -300,9 +300,13 @@ namespace Game
         private void HandleMerge(Tower source, Tower target)
         {
             Debug.Log($"[{nameof(Tower)}] Merge işlemi koordine ediliyor: {source.name} (Tier {source.Data?.Tier}) -> {target.name} (Tier {target.Data?.Tier})");
-            if (GameManager.Instance != null)
+            Tower merged = GameManager.Instance != null
+                ? GameManager.Instance.MergeTowers(source, target)
+                : null;
+
+            if (merged == null && source != null && source.MovementController != null)
             {
-                GameManager.Instance.MergeTowers(source, target);
+                source.MovementController.SnapBackToOriginalSlot(animate: true);
             }
         }
     }

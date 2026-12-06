@@ -247,6 +247,8 @@ Kaynak: [DiskSaveStorage](Assets/Scripts/SaveSystem/Storage/DiskSaveStorage.cs),
 
 **Kabul ölçütü:** Tier 10+10, farklı tier, eksik asset ve geçersiz slot denemelerinde mevcut kuleler korunmalı.
 
+**Güncelleme (6 Aralık 2026 — Tamamlandı, Kabul Testleri Geçti):** `GameManager` içine merkezi `CanMergeTowers` / `TryValidateMerge` doğrulaması (`MaxMergeTier = 10`, tier eşitliği, geçerli/imha edilmemiş slot, canlılık ve Tier 1 fallback'siz sıkı üst-tier `TowerDataSO` + `Tower` prefab çözümlemesi) eklendi. `MergeTowers` önce yeni kuleyi üretip doğrulayan, hata halinde rollback yapıp eski kuleleri koruyan akışa çevrildi; `TowerMovementController.CanMergeWith` bu merkezi doğrulamaya bağlandı ve `Tower.HandleMerge` başarısız merge'de kaynak kuleyi başlangıç slotuna geri döndürüyor (`SnapBackToOriginalSlot`). Ürün kuralları: upgrade aktarımı `EconomySettings.CalculateMergedUpgradeLevel`, kalan can kuralı birleşen kulenin tam canla (`CurrentHealth = MaxHealth`) doğması olarak sabitlendi. Değişen dosyalar: `GameManager.cs`, `TowerMovementController.cs`, `Tower.cs`, `MergeShooterAcceptanceTests.cs`. Test durumu: Unity EditMode `MergeShooterAcceptanceTests` **40/40 geçti** (6 yeni B05 testi dahil).
+
 ### B06 — Savaş menzili ve hareket farklı birimlerle hesaplanıyor — P1, çalıştırma doğrulaması gerekli
 
 **Kanıt:** Kule menzili veri değerini doğrudan dünya mesafesi/fizik sorgusunda kullanıyor. Düşman menzili `AttackRange * 50`, hareketi `MoveSpeed * 100` kullanıyor; RectTransform hareketi anchoredPosition üzerinden yapılıyor.
@@ -665,3 +667,9 @@ Her çalışma oturumunun sonunda kısa bir devir notu bırak: **ne tamamlandı,
 - **Doğrulanan Testler:** Unity batchmode EditMode üzerinde toplam **46/46 test geçti** (`MergeShooterAcceptanceTests` 34/34 + `SaveSystemResilienceTests` 12/12).
 - **Doğrulanamayan:** Canlı Firebase Realtime Database + gerçek mobil cihaz (Android/iOS) testi (`FIREBASE_ENABLED`) Aşama 1 Madde 6 kapsamında yapılacaktır.
 - **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 3** (`İ04`, `B05` — Güvenli birleştirme korumaları, önerilen model: `Gemini 4 Neon (Medium)`).
+
+### 13.11 Oturum Devir Notu (6 Aralık 2026 — Aşama 1 Madde 3)
+
+- **Tamamlanan (`İ04`, `B05`):** `GameManager.MergeTowers` ve `CanMergeTowers` merkezi doğrulama + `MaxMergeTier = 10` + tier eşitliği + sıkı üst-tier asset kontrolü + create-before-destroy rollback garantisiyle yenilendi; `TowerMovementController.CanMergeWith` merkezileştirildi ve `Tower.HandleMerge` başarısız merge'de `SnapBackToOriginalSlot` ile kaynak kuleyi koruyacak şekilde güncellendi.
+- **Doğrulanan Testler:** Unity Editor üzerinden `MergeShooterAcceptanceTests` **40/40 geçti** (6 yeni B05 kabul testi dahil: Tier 10+10, farklı tier, eksik `TowerDataSO`, eksik/geçersiz prefab, imha edilmiş/null slot, tam can + `GameFactory` temizliği).
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Aşama 1 — Madde 4** (`İ02, İ03`, `B06, B12, B13` — Savaş koordinatı/ekran oranı tutarlılığı, tek slot doluluk kuralı ve Factory temizliği, önerilen model: `Gemini 4 Neon (Medium)`).

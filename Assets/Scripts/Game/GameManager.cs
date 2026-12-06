@@ -2393,24 +2393,204 @@ namespace Game
         #endregion
 
         #region Tower Merge System
-        /// <summary>
-        /// İki kuleyi birleştirerek bir üst seviye (Tier + 1) kuleye dönüştürür.
-        /// Kaynak kule yok edilir, hedef slotta yeni üst seviye kule oluşturulur.
-        /// </summary>
-        public Tower MergeTowers(Tower source, Tower target)
+        public const int MaxMergeTier = 10;
+
+        public enum TowerMergeFailureReason
         {
+            None,
+            NullReference,
+            SameTower,
+            InactiveOrDead,
+            MissingTowerData,
+            TierMismatch,
+            MaxTierReached,
+            InvalidTargetSlot,
+            DestroyedTargetSlot,
+            MissingNextTierData,
+            MissingNextTierPrefab,
+            CreationFailed
+        }
+
+        /// <summary>
+        /// Son merge denemesinin başarısızlık nedeni (Başarılıysa None).
+        /// </summary>
+        public TowerMergeFailureReason LastMergeFailureReason { get; private set; } = TowerMergeFailureReason.None;
+
+        /// <summary>
+        /// Testlerde eksik asset/prefab senaryolarını deterministik doğrulamak için isteğe bağlı çözümleyici.
+        /// </summary>
+        public Func<int, (TowerDataSO dataSO, GameObject prefab)> MergeAssetResolverOverride { get; set; }
+
+        /// <summary>
+        /// İki kulenin birleştirilebilir olup olmadığını merkezi kurallara göre doğrular (B05).
+        /// Maksimum tier (Tier 10), tier eşitliği, canlılık, geçerli slot ve üst seviye asset varlığını kontrol eder.
+        /// </summary>
+        public bool CanMergeTowers(Tower source, Tower target, out TowerMergeFailureReason failureReason)
+        {
+            return TryValidateMerge(source, target, out _, out _, out _, out failureReason);
+        }
+
+        private bool TryValidateMerge(
+            Tower source,
+            Tower target,
+            out Transform targetSlot,
+            out TowerDataSO nextDataSO,
+            out GameObject nextPrefab,
+            out TowerMergeFailureReason failureReason)
+        {
+            targetSlot = null;
+            nextDataSO = null;
+            nextPrefab = null;
+            failureReason = TowerMergeFailureReason.None;
+
             if (source == null || target == null)
             {
-                Debug.LogWarning($"[{nameof(GameManager)}] Merge başarısız: Kule referansları null.");
-                return null;
+                failureReason = TowerMergeFailureReason.NullReference;
+                return false;
             }
 
             if (source == target)
             {
+                failureReason = TowerMergeFailureReason.SameTower;
+                return false;
+            }
+
+            targetSlot = target.MovementController != null && target.MovementController.CurrentSlot != null
+                ? target.MovementController.CurrentSlot
+                : target.transform.parent;
+
+            if (targetSlot == null)
+            {
+                failureReason = TowerMergeFailureReason.InvalidTargetSlot;
+                return false;
+            }
+
+            if (IsSlotDestroyed(targetSlot))
+            {
+                failureReason = TowerMergeFailureReason.DestroyedTargetSlot;
+                return false;
+            }
+
+            if (!source.gameObject.activeInHierarchy || !target.gameObject.activeInHierarchy ||
+                (source.HealthController != null && source.HealthController.IsDead) ||
+                (target.HealthController != null && target.HealthController.IsDead))
+            {
+                failureReason = TowerMergeFailureReason.InactiveOrDead;
+                return false;
+            }
+
+            if (source.Data == null || target.Data == null)
+            {
+                failureReason = TowerMergeFailureReason.MissingTowerData;
+                return false;
+            }
+
+            int sourceTier = source.Data.Tier;
+            int targetTier = target.Data.Tier;
+
+            if (sourceTier != targetTier)
+            {
+                failureReason = TowerMergeFailureReason.TierMismatch;
+                return false;
+            }
+
+            if (sourceTier < 1 || sourceTier >= MaxMergeTier)
+            {
+                failureReason = TowerMergeFailureReason.MaxTierReached;
+                return false;
+            }
+
+            int nextTier = sourceTier + 1;
+            if (!TryResolveNextTierAssets(nextTier, out nextDataSO, out nextPrefab, out failureReason))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private bool TryResolveNextTierAssets(
+            int nextTier,
+            out TowerDataSO nextDataSO,
+            out GameObject nextPrefab,
+            out TowerMergeFailureReason failureReason)
+        {
+            nextDataSO = null;
+            nextPrefab = null;
+            failureReason = TowerMergeFailureReason.None;
+
+            if (MergeAssetResolverOverride != null)
+            {
+                var resolved = MergeAssetResolverOverride(nextTier);
+                nextDataSO = resolved.dataSO;
+                nextPrefab = resolved.prefab;
+            }
+            else
+            {
+                if (gameplayData != null && gameplayData.Towers != null)
+                {
+                    for (int i = 0; i < gameplayData.Towers.Count; i++)
+                    {
+                        TowerSpawnData tsd = gameplayData.Towers[i];
+                        if (tsd != null && tsd.DataSO != null && tsd.DataSO.Data != null && tsd.DataSO.Data.Tier == nextTier)
+                        {
+                            nextDataSO = tsd.DataSO;
+                            nextPrefab = tsd.Prefab;
+                            break;
+                        }
+                    }
+                }
+
+                if (nextDataSO == null)
+                {
+                    nextDataSO = Resources.Load<TowerDataSO>($"ScriptableObjects/Towers/TowerData_{nextTier:D2}");
+                }
+
+                if (nextPrefab == null && nextDataSO != null && nextDataSO.TowerPrefab != null)
+                {
+                    nextPrefab = nextDataSO.TowerPrefab;
+                }
+
+                if (nextPrefab == null)
+                {
+                    nextPrefab = Resources.Load<GameObject>($"Prefabs/Towers/Tower{nextTier}_Prefab");
+                }
+            }
+
+            if (nextDataSO == null || nextDataSO.Data == null || nextDataSO.Data.Tier != nextTier)
+            {
+                failureReason = TowerMergeFailureReason.MissingNextTierData;
+                return false;
+            }
+
+            if (nextPrefab == null || nextPrefab.GetComponent<Tower>() == null)
+            {
+                failureReason = TowerMergeFailureReason.MissingNextTierPrefab;
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// İki kuleyi merkezi doğrulama ve rollback garantisiyle bir üst seviye (Tier + 1) kuleye dönüştürür (B05).
+        /// Ürün kuralları:
+        /// - Upgrade taşınması: EconomySettings.CalculateMergedUpgradeLevel(srcUpgradeLevel, tgtUpgradeLevel).
+        /// - Kalan can kuralı: Birleşen yeni üst seviye kule tam canla (CurrentHealth = MaxHealth) doğar.
+        /// - Rollback garantisi: Yeni kule başarıyla üretilip doğrulanmadan eski kuleler asla silinmez.
+        /// </summary>
+        public Tower MergeTowers(Tower source, Tower target)
+        {
+            LastMergeFailureReason = TowerMergeFailureReason.None;
+
+            if (!TryValidateMerge(source, target, out Transform targetSlot, out TowerDataSO nextDataSO, out GameObject nextPrefab, out TowerMergeFailureReason failureReason))
+            {
+                LastMergeFailureReason = failureReason;
+                Debug.LogWarning($"[{nameof(GameManager)}] Merge reddedildi ({failureReason}): source={(source != null ? source.name : "null")} (Tier {source?.Data?.Tier}), target={(target != null ? target.name : "null")} (Tier {target?.Data?.Tier})");
                 return null;
             }
 
-            int currentTier = source.Data != null ? source.Data.Tier : 1;
+            int currentTier = source.Data.Tier;
             int nextTier = currentTier + 1;
             int srcUpgradeLevel = source.UpgradeController != null ? source.UpgradeController.CurrentUpgradeLevel : 1;
             int tgtUpgradeLevel = target.UpgradeController != null ? target.UpgradeController.CurrentUpgradeLevel : 1;
@@ -2418,69 +2598,16 @@ namespace Game
                 ? EconomySettings.CalculateMergedUpgradeLevel(srcUpgradeLevel, tgtUpgradeLevel)
                 : 1;
 
-            Transform targetSlot = target.MovementController != null ? target.MovementController.CurrentSlot : target.transform.parent;
+            Debug.Log($"[{nameof(GameManager)}] Merge işlemi uygulanıyor: Tier {currentTier} (Lv.{srcUpgradeLevel}) + Tier {currentTier} (Lv.{tgtUpgradeLevel}) -> Tier {nextTier} (Lv.{mergedUpgradeLevel}) @ Slot: {targetSlot.name}");
 
-            Debug.Log($"[{nameof(GameManager)}] Merge işlemi uygulanıyor: Tier {currentTier} (Lv.{srcUpgradeLevel}) + Tier {currentTier} (Lv.{tgtUpgradeLevel}) -> Tier {nextTier} (Lv.{mergedUpgradeLevel}) @ Slot: {(targetSlot != null ? targetSlot.name : "Yok")}");
-
-            // Üst seviye için TowerDataSO ve Prefab bulma
-            TowerDataSO nextDataSO = null;
-            GameObject nextPrefab = null;
-
-            if (gameplayData != null && gameplayData.Towers != null)
+            // 1. ÖNCE yeni üst seviye kuleyi güvenli şekilde oluştur (eski kulelere henüz dokunma -> rollback garantisi)
+            Tower mergedTower = null;
+            try
             {
-                // Towers listesinde bir sonraki tier verisini bul
-                for (int i = 0; i < gameplayData.Towers.Count; i++)
+                mergedTower = GameFactory.CreateTower(nextPrefab, nextDataSO, targetSlot);
+                if (mergedTower == null || mergedTower.Data == null || mergedTower.Data.Tier != nextTier)
                 {
-                    TowerSpawnData tsd = gameplayData.Towers[i];
-                    if (tsd != null && tsd.DataSO != null && tsd.DataSO.Data != null && tsd.DataSO.Data.Tier == nextTier)
-                    {
-                        nextDataSO = tsd.DataSO;
-                        nextPrefab = tsd.Prefab;
-                        break;
-                    }
-                }
-            }
-
-            // Fallback: Resources altından doğrudan yükleme dene
-            if (nextDataSO == null)
-            {
-                nextDataSO = Resources.Load<TowerDataSO>($"ScriptableObjects/Towers/TowerData_{nextTier:D2}");
-            }
-
-            if (nextPrefab == null && nextDataSO != null && nextDataSO.TowerPrefab != null)
-            {
-                nextPrefab = nextDataSO.TowerPrefab;
-            }
-
-            if (nextPrefab == null)
-            {
-                nextPrefab = Resources.Load<GameObject>($"Prefabs/Towers/Tower{nextTier}_Prefab");
-            }
-
-            if (nextPrefab == null)
-            {
-                nextPrefab = GetTowerPrefab();
-            }
-
-            // Eski kuleleri sahneden ve factory listesinden temizle (slot hemen boşalsın diye parent ayır)
-            if (Tower.SelectedTower == source || Tower.SelectedTower == target)
-            {
-                Tower.DeselectAll();
-            }
-            source.transform.SetParent(null);
-            source.gameObject.SetActive(false);
-            target.transform.SetParent(null);
-            target.gameObject.SetActive(false);
-            SafeDestroy(source.gameObject);
-            SafeDestroy(target.gameObject);
-
-            // Yeni üst seviye kuleyi hedef slot üzerinde oluştur
-            Tower mergedTower = GameFactory.CreateTower(nextPrefab, nextDataSO, targetSlot);
-            if (mergedTower != null)
-            {
-                if (mergedTower.MovementController != null && targetSlot != null)
-                {
-                    mergedTower.MovementController.SetCurrentSlot(targetSlot, animate: false, snapImmediate: true);
+                    throw new InvalidOperationException($"Oluşturulan kule beklenen Tier {nextTier} verisine sahip değil.");
                 }
 
                 if (mergedUpgradeLevel > 1 && mergedTower.UpgradeController != null)
@@ -2488,10 +2615,54 @@ namespace Game
                     mergedTower.UpgradeController.ApplyUpgradeToLevel(mergedUpgradeLevel);
                 }
 
-                OnTowerSpawned?.Invoke(mergedTower);
-                NotifyBoardSlotsChanged();
-                Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}, Upgrade Lv.{mergedTower.UpgradeLevel}) oluşturuldu!");
+                // Ürün kuralı: Birleşen kule tam canla başlar
+                if (mergedTower.Data != null && mergedTower.Data.MaxHealth > 0f)
+                {
+                    mergedTower.Data.CurrentHealth = mergedTower.Data.MaxHealth;
+                    mergedTower.HealthController?.Initialize(mergedTower);
+                }
             }
+            catch (Exception ex)
+            {
+                LastMergeFailureReason = TowerMergeFailureReason.CreationFailed;
+                Debug.LogError($"[{nameof(GameManager)}] Merge kule üretimi başarısız, rollback uygulanıyor (mevcut kuleler korunuyor): {ex.Message}");
+
+                if (mergedTower != null)
+                {
+                    GameFactory.RemoveTower(mergedTower);
+                    mergedTower.transform.SetParent(null);
+                    mergedTower.gameObject.SetActive(false);
+                    SafeDestroy(mergedTower.gameObject);
+                }
+
+                return null;
+            }
+
+            // 2. Yeni kule doğrulandı -> şimdi eski kuleleri güvenli şekilde temizle
+            if (Tower.SelectedTower == source || Tower.SelectedTower == target)
+            {
+                Tower.DeselectAll();
+            }
+
+            GameFactory.RemoveTower(source);
+            GameFactory.RemoveTower(target);
+
+            source.transform.SetParent(null);
+            source.gameObject.SetActive(false);
+            target.transform.SetParent(null);
+            target.gameObject.SetActive(false);
+            SafeDestroy(source.gameObject);
+            SafeDestroy(target.gameObject);
+
+            // 3. Yeni kuleyi hedef slota hizala ve olayları yayınla
+            if (mergedTower.MovementController != null)
+            {
+                mergedTower.MovementController.SetCurrentSlot(targetSlot, animate: false, snapImmediate: true);
+            }
+
+            OnTowerSpawned?.Invoke(mergedTower);
+            NotifyBoardSlotsChanged();
+            Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}, Upgrade Lv.{mergedTower.UpgradeLevel}) oluşturuldu!");
 
             return mergedTower;
         }

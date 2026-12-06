@@ -628,15 +628,36 @@ namespace Game
             return null;
         }
 
+        /// <summary>
+        /// Sürükleme veya reddedilen merge sonrası kuleyi başlangıç slotuna güvenli şekilde geri döndürür.
+        /// </summary>
+        public void SnapBackToOriginalSlot(bool animate = true)
+        {
+            Transform returnSlot = _originalSlot != null ? _originalSlot : currentSlot;
+            if (returnSlot != null)
+            {
+                SetCurrentSlot(returnSlot, animate: animate);
+            }
+            OnSnapBack?.Invoke();
+        }
+
         private bool CanMergeWith(Tower otherTower)
         {
-            if (otherTower == null || tower == null) return false;
-            if (tower.Data != null && otherTower.Data != null)
+            if (otherTower == null || tower == null || otherTower == tower) return false;
+
+            if (GameManager.Instance != null)
             {
-                return tower.Data.Tier == otherTower.Data.Tier;
+                return GameManager.Instance.CanMergeTowers(tower, otherTower, out _);
             }
 
-            return string.Equals(gameObject.name, otherTower.gameObject.name, StringComparison.OrdinalIgnoreCase);
+            if (tower.Data != null && otherTower.Data != null)
+            {
+                return tower.Data.Tier == otherTower.Data.Tier &&
+                       tower.Data.Tier >= 1 &&
+                       tower.Data.Tier < GameManager.MaxMergeTier;
+            }
+
+            return false;
         }
 
         /// <summary>

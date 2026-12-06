@@ -4,7 +4,7 @@
 **Amaç:** [`PROJE_DURUM_VE_GELISTIRME_RAPORU.md`](PROJE_DURUM_VE_GELISTIRME_RAPORU.md) içindeki tüm teknik bulguları (`B01–B16`, `İ00–İ10`, `Aşama A–D`) ve [`YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md`](YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md) kapsamındaki 13 yeni özelliği tek bir sıralı planda, kredi maliyetini koruyan yapay zekâ model atamalarıyla birleştirmek.
 
 > **TEK YETKİLİ YÜRÜTME KAYNAĞI VE AKTİF DURUM**
-> * **Şu Anki Sıradaki Aşama / İşlem:** **Aşama 1 — Madde 3** (`İ04`, `B05`: Güvenli birleştirme korumaları — max tier (`Tier 10`), tier eşitliği ve rollback garantisi)
+> * **Şu Anki Sıradaki Aşama / İşlem:** **Aşama 1 — Madde 4** (`İ02, İ03`, `B06, B12, B13`: Savaş koordinatı/ekran oranı tutarlılığı, tek slot doluluk kuralı ve Factory temizliği)
 > * **Önerilen Model:** `Gemini 4 Neon (Medium)`
 > * **Yapay Zekâ Talimatı:** Kullanıcı *"sıradaki aşama nedir?"* dediğinde bu kutudaki (ve Bölüm 3'teki `Kesin Yürütme Sırası` listesindeki `[ ]` işaretli ilk) maddeyi, aşamasını ve modelini söyle. Kullanıcı *"yap"* dediğinde doğrudan o tek maddeyi uygula, `[x]` yap, bu kutuyu bir sonraki `[ ]` maddeye güncelle ve [`PROJE_DURUM_VE_GELISTIRME_RAPORU.md`](PROJE_DURUM_VE_GELISTIRME_RAPORU.md) dosyasını da senkronize et.
 
@@ -36,7 +36,7 @@ Aşağıdaki tablo, rapordaki tüm teknik bulguların (`B01–B16`) ve aşamalar
 | **İ00 / B07–B11** | Başlangıç doğrulaması, düşman durma, aktif alan, dalga, ekonomi, mermi | **Aşama 1 — Madde 1** | Tamamlandı (34/34 test geçti) |
 | **B01, B03** | Bulut yükleme engeli ve kapanışta yerel kayıt garantisi | **Bölüm 0** (Düzeltildi) | Tamamlandı (46/46 test geçti) |
 | **B02, B04, B15** | Hesap ayrımı, bozuk kayıt/yedek kurtarma, şifreleme bütünlüğü (`İ01`) | **Aşama 1 — Madde 2** | Tamamlandı (46/46 test geçti) |
-| **B05** | Güvenli birleştirme: max tier, eşitlik ve rollback koruması (`İ04`) | **Aşama 1 — Madde 3** | Yapılacak |
+| **B05** | Güvenli birleştirme: max tier, eşitlik ve rollback koruması (`İ04`) | **Aşama 1 — Madde 3** | Tamamlandı (40/40 kabul testi geçti) |
 | **B06, B12, B13** | Ekran oranı/koordinat tutarlılığı, Factory temizliği, tek slot doluluk kuralı (`İ02, İ03`) | **Aşama 1 — Madde 4** | Yapılacak |
 | **İ06** | Sahneyi / ilerlemeyi `PlayerData` ile kaydetme ve geri kurma | **Aşama 1 — Madde 5** | Yapılacak |
 | **B14, B16** | Giriş başlatma/UI kilidi, platform sembolleri ve mobil build (`İ09`) | **Aşama 1 — Madde 6** (ilk build) & **Aşama 5 — Madde 18** (yayın) | Yapılacak |
@@ -77,7 +77,7 @@ Kredi maliyetini minimumda tutup kod kalitesini korumak için her maddeye işin 
 - [x] **2. Kayıt Dayanıklılığı, Hesap Ayrımı ve Yedekten Kurtarma (`İ01`, `B02, B04, B15`)** — `Model: Gemini 4 Neon (High)`
   * Yerel kayıt dosyalarını kullanıcı kimliğine (`PlayerId`) göre ayır (`PlayerData_{uid}.save`) ve bulut/yerel çakışmasında tarih/revizyon karşılaştırması ekle (`B02`).
   * `DiskSaveStorage` içinde bozuk Base64/JSON veya kesik dosya okunduğunda otomatik `.bak` yedeğinden kurtarma ve bozuk dosyayı karantinaya alma akışını ekle (`B04, B15`).
-- [ ] **3. Güvenli Birleştirme (Merge) Korumaları (`İ04`, `B05`)** — `Model: Gemini 4 Neon (Medium)`
+- [x] **3. Güvenli Birleştirme (Merge) Korumaları (`İ04`, `B05`)** — `Model: Gemini 4 Neon (Medium)`
   * `GameManager.MergeTowers` içinde maksimum tier (`Tier 10`) kontrolü, iki kulenin tier eşitliği doğrulaması ve yeni kule başarıyla üretilmeden eski kulelerin silinmemesi (rollback garantisi) ekle.
 - [ ] **4. Savaş Koordinatı, Tek Slot Kuralı ve Factory Temizliği (`İ02, İ03`, `B06, B12, B13`)** — `Model: Gemini 4 Neon (Medium)`
   * Farklı ekran oranlarında (9:16, 9:19.5, 9:20) kule/düşman menzil ve hız tutarlılığını doğrula, gerekirse ortak koordinat ölçeğine sabitle (`B06`).
