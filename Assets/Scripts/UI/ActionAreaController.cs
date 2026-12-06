@@ -143,11 +143,42 @@ namespace UI
             }
 
             EnsureReferences();
+            HideWarningMessageImmediate();
             AdjustChildAnchorsAndAspect();
+            SubscribeEvents();
         }
 
         private void OnEnable()
         {
+            SubscribeEvents();
+            RefreshAllActionStates();
+        }
+
+        private void Start()
+        {
+            HideWarningMessageImmediate();
+            WireButtons();
+            RefreshAllActionStates();
+        }
+
+        private void OnDisable()
+        {
+            UnsubscribeEvents();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+            UnsubscribeEvents();
+            UnwireButtons();
+        }
+
+        public void SubscribeEvents()
+        {
+            UnsubscribeEvents();
             Tower.OnTowerSelected += HandleTowerSelected;
             Tower.OnTowerDeselected += HandleTowerDeselected;
             CurrencyManager.OnGoldChanged += HandleGoldChanged;
@@ -156,16 +187,9 @@ namespace UI
             GameManager.OnWaveChanged += HandleWaveChanged;
             GameManager.OnPhaseChanged += HandlePhaseChanged;
             GameManager.OnTowerUpgradedGlobal += HandleTowerUpgraded;
-            RefreshAllActionStates();
         }
 
-        private void Start()
-        {
-            WireButtons();
-            RefreshAllActionStates();
-        }
-
-        private void OnDisable()
+        private void UnsubscribeEvents()
         {
             Tower.OnTowerSelected -= HandleTowerSelected;
             Tower.OnTowerDeselected -= HandleTowerDeselected;
@@ -177,17 +201,9 @@ namespace UI
             GameManager.OnTowerUpgradedGlobal -= HandleTowerUpgraded;
         }
 
-        private void OnDestroy()
-        {
-            if (Instance == this)
-            {
-                Instance = null;
-            }
-            UnwireButtons();
-        }
-
         private void HandleTowerSelected(Tower tower)
         {
+            HideWarningMessageImmediate();
             UpdateUpgradeButtonInteractable();
         }
 
@@ -208,6 +224,7 @@ namespace UI
 
         private void HandleBoardSlotsChanged()
         {
+            HideWarningMessageImmediate();
             UpdateBuyButtonState();
         }
 
@@ -218,6 +235,7 @@ namespace UI
 
         private void HandlePhaseChanged(GamePhase phase)
         {
+            HideWarningMessageImmediate();
             RefreshAllActionStates();
         }
 
@@ -887,6 +905,52 @@ namespace UI
         }
 
         /// <summary>
+        /// Ekrandaki uyarı / bilgi toast panelini ve bekleyen animasyonunu anında kapatır.
+        /// </summary>
+        public void HideWarningMessageImmediate()
+        {
+            if (_toastCoroutine != null)
+            {
+                StopCoroutine(_toastCoroutine);
+                _toastCoroutine = null;
+            }
+
+            if (warningToastPanel == null || warningToastText == null)
+            {
+                SetupToastPanel();
+            }
+
+            if (warningToastText != null)
+            {
+                warningToastText.text = string.Empty;
+            }
+
+            if (warningToastPanel != null)
+            {
+                CanvasGroup cg = warningToastPanel.GetComponent<CanvasGroup>();
+                if (cg != null) cg.alpha = 0f;
+                warningToastPanel.SetActive(false);
+            }
+
+            // Sahne içinde kalmış tüm ToastWarningPanel örneklerini kapat
+            Canvas[] allCanvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            for (int c = 0; c < allCanvases.Length; c++)
+            {
+                if (allCanvases[c] == null) continue;
+                Transform[] children = allCanvases[c].GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < children.Length; i++)
+                {
+                    if (children[i] != null && children[i].name == "ToastWarningPanel")
+                    {
+                        CanvasGroup childCg = children[i].GetComponent<CanvasGroup>();
+                        if (childCg != null) childCg.alpha = 0f;
+                        children[i].gameObject.SetActive(false);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Kullanıcıya ekran üzerinde toast uyarısı ve konsolda log gösterir.
         /// </summary>
         public void ShowWarningMessage(string message)
@@ -1169,8 +1233,10 @@ namespace UI
                 cost = shieldPrice;
             }
 
-            bool hasEnoughGold = CurrencyManager.Instance == null || CurrencyManager.Instance.HasEnoughGold(cost);
-            _lastUpgradeFailReason = hasEnoughGold ? string.Empty : $"Yetersiz Altın! (Gereken: {cost})";
+            bool hasEnoughGold = CurrencyManager.Instance != null && CurrencyManager.Instance.HasEnoughGold(cost);
+            _lastUpgradeFailReason = CurrencyManager.Instance == null
+                ? "Ekonomi sistemi hazır değil; yükseltme yapılamadı."
+                : (hasEnoughGold ? string.Empty : $"Yetersiz Altın! (Gereken: {cost})");
 
             if (upgradeShieldPriceText != null)
             {
@@ -1228,6 +1294,7 @@ namespace UI
                 {
                     if (targetTower.UpgradeController.TryPurchaseUpgrade(out string failReason))
                     {
+                        HideWarningMessageImmediate();
                         AnimateButtonClick(upgradeShieldBtn);
                         OnShieldUpgraded?.Invoke(shieldHealthBonus);
                         OnTowerShieldUpgraded?.Invoke(targetTower, targetTower.ShieldLevel);
@@ -1252,7 +1319,15 @@ namespace UI
                         return;
                     }
 
-                    if (CurrencyManager.Instance != null && !CurrencyManager.Instance.SpendGold(shieldPrice, true))
+                    if (CurrencyManager.Instance == null)
+                    {
+                        ShowWarningMessage("Ekonomi sistemi hazır değil; yükseltme yapılamadı.");
+                        TriggerShakeAnimation(upgradeShieldBtn);
+                        UpdateUpgradeButtonInteractable();
+                        return;
+                    }
+
+                    if (!CurrencyManager.Instance.HasEnoughGold(shieldPrice) || !CurrencyManager.Instance.SpendGold(shieldPrice, true))
                     {
                         ShowWarningMessage($"Yetersiz Altın! (Gereken: {shieldPrice})");
                         TriggerShakeAnimation(upgradeShieldBtn);
@@ -1262,9 +1337,14 @@ namespace UI
 
                     if (targetTower.UpgradeShield(shieldHealthBonus))
                     {
+                        HideWarningMessageImmediate();
                         AnimateButtonClick(upgradeShieldBtn);
                         OnShieldUpgraded?.Invoke(shieldHealthBonus);
                         OnTowerShieldUpgraded?.Invoke(targetTower, targetTower.ShieldLevel);
+                    }
+                    else
+                    {
+                        CurrencyManager.Instance.AddGold(shieldPrice, true);
                     }
                 }
 

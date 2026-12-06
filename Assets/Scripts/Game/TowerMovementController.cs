@@ -322,9 +322,9 @@ namespace Game
                 return;
             }
 
-            // 1. En uygun hedef slotu tespit et (MergeGrid ve ActiveTowersBG dahil)
+            // 1. En uygun hedef slotu tespit et (yalnızca geçerli, aktif ve görünür slotlar)
             Transform targetSlot = FindBestSlot(pointerPos);
-            if (targetSlot != null && GameManager.Instance != null && GameManager.Instance.IsSlotDestroyed(targetSlot))
+            if (!IsValidDropSlot(targetSlot))
             {
                 targetSlot = null;
             }
@@ -503,8 +503,7 @@ namespace Game
             for (int i = 0; i < allSlots.Count; i++)
             {
                 Transform slot = allSlots[i];
-                if (slot == null || !slot.gameObject.activeInHierarchy) continue;
-                if (GameManager.Instance != null && GameManager.Instance.IsSlotDestroyed(slot)) continue;
+                if (!IsValidDropSlot(slot)) continue;
 
                 Vector2 slotScreenPos = RectTransformUtility.WorldToScreenPoint(cam, slot.position);
                 float distToTower = Vector2.Distance(slotScreenPos, towerScreenPos);
@@ -524,6 +523,37 @@ namespace Game
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Hedef slotun kule bırakma/taşıma için aktif, görünür ve geçerli olup olmadığını doğrular.
+        /// Görünmeyen, devre dışı veya imha edilmiş aktif slotlara yerleştirmeyi engeller.
+        /// </summary>
+        public bool IsValidDropSlot(Transform slot)
+        {
+            if (slot == null || !slot.gameObject.activeInHierarchy)
+                return false;
+
+            if (GameManager.Instance != null && GameManager.Instance.IsSlotDestroyed(slot))
+                return false;
+
+            bool isActiveCombatSlot = GameManager.Instance != null && GameManager.Instance.GetLaneOfSlot(slot) >= 0;
+            if (isActiveCombatSlot)
+            {
+                UnityEngine.UI.Image img = slot.GetComponent<UnityEngine.UI.Image>();
+                if (img != null && (!img.enabled || img.color.a <= 0.05f))
+                {
+                    return false;
+                }
+
+                Collider2D col = slot.GetComponent<Collider2D>();
+                if (col != null && !col.enabled)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private Camera GetEventCamera(PointerEventData eventData = null)

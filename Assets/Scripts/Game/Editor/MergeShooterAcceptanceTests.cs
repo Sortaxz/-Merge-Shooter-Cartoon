@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using Game;
@@ -78,6 +79,14 @@ namespace Tests
         [MenuItem("Tools/Run Merge Shooter Acceptance Tests")]
         public static void RunAllTestsFromMenu()
         {
+            string previousScenePath = EditorSceneManager.GetActiveScene().path;
+            bool openedTempScene = false;
+            if (!string.IsNullOrEmpty(previousScenePath) && !EditorSceneManager.GetActiveScene().isDirty)
+            {
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                openedTempScene = true;
+            }
+
             Debug.Log("==================================================================");
             Debug.Log(">>> MERGE SHOOTER ACCEPTANCE TESTS BAŞLATILIYOR <<<");
             Debug.Log("==================================================================");
@@ -125,6 +134,11 @@ namespace Tests
             Debug.LogWarning(summary);
             System.IO.File.WriteAllText("AcceptanceTestResults.txt", summary);
             Debug.Log("==================================================================");
+
+            if (openedTempScene && !string.IsNullOrEmpty(previousScenePath))
+            {
+                EditorSceneManager.OpenScene(previousScenePath, OpenSceneMode.Single);
+            }
         }
 
         private GameObject _mockCanvasObj;
@@ -149,11 +163,15 @@ namespace Tests
             Time.timeScale = 1f;
             Tower.DeselectAll();
 
-            // Önceki testlerden kalabilecek CurrencyManager örneklerini temizle
+            // Yalnızca önceki testlerden kalabilecek test CurrencyManager örneklerini temizle (sahne GameManager'ına dokunma)
             var strayCm = Object.FindObjectsByType<CurrencyManager>(FindObjectsInactive.Include);
             for (int i = 0; i < strayCm.Length; i++)
             {
-                if (strayCm[i] != null) Object.DestroyImmediate(strayCm[i].gameObject);
+                if (strayCm[i] != null && strayCm[i].GetComponent<GameManager>() == null &&
+                    (strayCm[i].gameObject.name.Contains("Test") || strayCm[i].gameObject.name.Contains("_I06") || strayCm[i].gameObject.name == "CurrencyManager"))
+                {
+                    Object.DestroyImmediate(strayCm[i].gameObject);
+                }
             }
 
             // Test için mock hiyerarşi oluştur
@@ -1016,6 +1034,11 @@ namespace Tests
         public void Requirement3_UpgradeBtn_IsEnabled_WhenTowerSelected()
         {
             Tower.DeselectAll();
+            int savedGold = PlayerPrefs.GetInt("Player_Gold", 250);
+            GameObject cmObj = new GameObject("CurrencyManager_TestReq3A", typeof(CurrencyManager));
+            CurrencyManager cm = cmObj.GetComponent<CurrencyManager>();
+            CurrencyManager.Instance = cm;
+            cm.AddGold(5000, false);
 
             GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
             ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
@@ -1029,24 +1052,32 @@ namespace Tests
             so.FindProperty("upgradeShieldBtn").objectReferenceValue = upBtn;
             so.ApplyModifiedProperties();
 
-            // Kule oluştur
-            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
-            Assert.IsNotNull(tower);
+            try
+            {
+                // Kule oluştur
+                Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+                Assert.IsNotNull(tower);
 
-            // Kuleyi seç
-            tower.Select();
+                // Kuleyi seç
+                tower.Select();
 
-            Assert.AreEqual(tower, Tower.SelectedTower, "Kule seçili kule olmalıdır.");
-            areaController.UpdateUpgradeButtonInteractable();
+                Assert.AreEqual(tower, Tower.SelectedTower, "Kule seçili kule olmalıdır.");
+                areaController.UpdateUpgradeButtonInteractable();
 
-            Assert.IsTrue(upBtn.interactable, "Kule seçildiğinde UpgradeBtn interactable özelliği true olmalıdır.");
+                Assert.IsTrue(upBtn.interactable, "Kule seçildiğinde UpgradeBtn interactable özelliği true olmalıdır.");
 
-            // Kule seçimi kaldırıldığında tekrar false olmalı
-            tower.Deselect();
-            areaController.UpdateUpgradeButtonInteractable();
-            Assert.IsFalse(upBtn.interactable, "Kule seçimi bırakıldığında UpgradeBtn tekrar false olmalıdır.");
-
-            Object.DestroyImmediate(areaObj);
+                // Kule seçimi kaldırıldığında tekrar false olmalı
+                tower.Deselect();
+                areaController.UpdateUpgradeButtonInteractable();
+                Assert.IsFalse(upBtn.interactable, "Kule seçimi bırakıldığında UpgradeBtn tekrar false olmalıdır.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(areaObj);
+                Object.DestroyImmediate(cmObj);
+                CurrencyManager.Instance = null;
+                PlayerPrefs.SetInt("Player_Gold", savedGold);
+            }
         }
 
         /// <summary>
@@ -1056,6 +1087,12 @@ namespace Tests
         [Test]
         public void Requirement3_UpgradeBtn_UpgradesShield_UpToMaxShieldLevel_ThenStops()
         {
+            int savedGold = PlayerPrefs.GetInt("Player_Gold", 250);
+            GameObject cmObj = new GameObject("CurrencyManager_TestReq3B", typeof(CurrencyManager));
+            CurrencyManager cm = cmObj.GetComponent<CurrencyManager>();
+            CurrencyManager.Instance = cm;
+            cm.AddGold(10000, false);
+
             GameObject areaObj = new GameObject("ActionArea", typeof(RectTransform), typeof(ActionAreaController));
             ActionAreaController areaController = areaObj.GetComponent<ActionAreaController>();
 
@@ -1068,45 +1105,54 @@ namespace Tests
             so.FindProperty("shieldHealthBonus").floatValue = 40f;
             so.ApplyModifiedProperties();
 
-            // Kule oluştur ve maksimum upgrade seviyesini 4 (3 yükseltme = 3 kalkan seviyesi) olarak sınırla
-            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
-            Assert.IsNotNull(tower);
-            tower.Data.MaxShieldLevel = 3;
-            tower.Data.ShieldLevel = 0;
-            tower.Data.MaxUpgradeLevel = 4;
-            float initialMaxHp = tower.Data.MaxHealth;
+            try
+            {
+                // Kule oluştur ve maksimum upgrade seviyesini 4 (3 yükseltme = 3 kalkan seviyesi) olarak sınırla
+                Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+                Assert.IsNotNull(tower);
+                tower.Data.MaxShieldLevel = 3;
+                tower.Data.ShieldLevel = 0;
+                tower.Data.MaxUpgradeLevel = 4;
+                float initialMaxHp = tower.Data.MaxHealth;
 
-            // Kuleyi seç
-            tower.Select();
-            areaController.UpdateUpgradeButtonInteractable();
-            Assert.IsTrue(upBtn.interactable, "Kule seçilince buton aktif olmalıdır.");
+                // Kuleyi seç
+                tower.Select();
+                areaController.UpdateUpgradeButtonInteractable();
+                Assert.IsTrue(upBtn.interactable, "Kule seçilince buton aktif olmalıdır.");
 
-            // 1. Yükseltme (Lv 0 -> 1)
-            areaController.UpgradeShieldDefense();
-            Assert.AreEqual(1, tower.ShieldLevel, "Kalkan seviyesi 1 olmalıdır.");
-            Assert.AreEqual(initialMaxHp + 40f, tower.Data.MaxHealth, "Kulenin maksimum canına +40 kalkan eklenmelidir.");
-            Assert.IsTrue(upBtn.interactable, "Lv 1 henüz maksimum olmadığı için buton aktif kalmalıdır.");
+                // 1. Yükseltme (Lv 0 -> 1)
+                areaController.UpgradeShieldDefense();
+                Assert.AreEqual(1, tower.ShieldLevel, "Kalkan seviyesi 1 olmalıdır.");
+                Assert.AreEqual(initialMaxHp + 40f, tower.Data.MaxHealth, "Kulenin maksimum canına +40 kalkan eklenmelidir.");
+                Assert.IsTrue(upBtn.interactable, "Lv 1 henüz maksimum olmadığı için buton aktif kalmalıdır.");
 
-            // 2. Yükseltme (Lv 1 -> 2)
-            areaController.UpgradeShieldDefense();
-            Assert.AreEqual(2, tower.ShieldLevel, "Kalkan seviyesi 2 olmalıdır.");
-            Assert.AreEqual(initialMaxHp + 80f, tower.Data.MaxHealth);
-            Assert.IsTrue(upBtn.interactable, "Lv 2 henüz maksimum olmadığı için buton aktif kalmalıdır.");
+                // 2. Yükseltme (Lv 1 -> 2)
+                areaController.UpgradeShieldDefense();
+                Assert.AreEqual(2, tower.ShieldLevel, "Kalkan seviyesi 2 olmalıdır.");
+                Assert.AreEqual(initialMaxHp + 80f, tower.Data.MaxHealth);
+                Assert.IsTrue(upBtn.interactable, "Lv 2 henüz maksimum olmadığı için buton aktif kalmalıdır.");
 
-            // 3. Yükseltme (Lv 2 -> 3 = Maksimum Seviye)
-            areaController.UpgradeShieldDefense();
-            Assert.AreEqual(3, tower.ShieldLevel, "Kalkan seviyesi 3 (Maksimum) olmalıdır.");
-            Assert.IsTrue(tower.IsMaxShieldLevel, "Kule maksimum kalkan seviyesine ulaşmış olmalıdır.");
-            Assert.IsFalse(upBtn.interactable, "Maksimum kalkan seviyesine ulaşıldığında buton Interactable=false olmalıdır.");
+                // 3. Yükseltme (Lv 2 -> 3 = Maksimum Seviye)
+                areaController.UpgradeShieldDefense();
+                Assert.AreEqual(3, tower.ShieldLevel, "Kalkan seviyesi 3 (Maksimum) olmalıdır.");
+                Assert.IsTrue(tower.IsMaxShieldLevel, "Kule maksimum kalkan seviyesine ulaşmış olmalıdır.");
+                Assert.IsFalse(upBtn.interactable, "Maksimum kalkan seviyesine ulaşıldığında buton Interactable=false olmalıdır.");
 
-            // 4. Fazladan yükseltme denemesi (Maksimumu aşmamalı)
-            areaController.UpgradeShieldDefense();
-            Assert.AreEqual(3, tower.ShieldLevel, "Maksimum seviyeye ulaşıldıktan sonra kalkan seviyesi ASLA aşılmamalıdır.");
-            Assert.AreEqual(initialMaxHp + 120f, tower.Data.MaxHealth, "Maksimum seviyeden sonra ilave can/kalkan eklenmemelidir.");
-            Assert.IsFalse(upBtn.interactable, "Buton pasif kalmaya devam etmelidir.");
+                // 4. Fazladan yükseltme denemesi (Maksimumu aşmamalı)
+                areaController.UpgradeShieldDefense();
+                Assert.AreEqual(3, tower.ShieldLevel, "Maksimum seviyeye ulaşıldıktan sonra kalkan seviyesi ASLA aşılmamalıdır.");
+                Assert.AreEqual(initialMaxHp + 120f, tower.Data.MaxHealth, "Maksimum seviyeden sonra ilave can/kalkan eklenmemelidir.");
+                Assert.IsFalse(upBtn.interactable, "Buton pasif kalmaya devam etmelidir.");
 
-            tower.Deselect();
-            Object.DestroyImmediate(areaObj);
+                tower.Deselect();
+            }
+            finally
+            {
+                Object.DestroyImmediate(areaObj);
+                Object.DestroyImmediate(cmObj);
+                CurrencyManager.Instance = null;
+                PlayerPrefs.SetInt("Player_Gold", savedGold);
+            }
         }
 
         [Test]
@@ -2068,6 +2114,134 @@ namespace Tests
                 if (authObj != null) Object.DestroyImmediate(authObj);
                 Authentication.Managers.AuthenticationManager.Instance = prevInstance;
             }
+        }
+
+        [Test]
+        public void UserBug1_UpgradeToast_DismissesOnSelectionAndPlacement_AndBlocksUpgradeWithoutGold()
+        {
+            int savedGold = PlayerPrefs.GetInt("Player_Gold", 250);
+            var areaObj = new GameObject("ActionArea_Bug1", typeof(RectTransform), typeof(ActionAreaController));
+            var area = areaObj.GetComponent<ActionAreaController>();
+
+            var toastObj = new GameObject("ToastWarningPanel", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
+            toastObj.transform.SetParent(_mockCanvasObj.transform, false);
+            var toastText = new GameObject("Text", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI)).GetComponent<TMPro.TextMeshProUGUI>();
+            toastText.transform.SetParent(toastObj.transform, false);
+            toastText.text = "Önce yükseltmek için bir kule seçin.";
+            toastObj.SetActive(true);
+
+            var upgradeBtnObj = new GameObject("UpgradeBtn", typeof(RectTransform), typeof(Button));
+            upgradeBtnObj.transform.SetParent(areaObj.transform, false);
+            var upgradeBtn = upgradeBtnObj.GetComponent<Button>();
+
+            var so = new SerializedObject(area);
+            so.FindProperty("upgradeShieldBtn").objectReferenceValue = upgradeBtn;
+            so.FindProperty("warningToastPanel").objectReferenceValue = toastObj;
+            so.FindProperty("warningToastText").objectReferenceValue = toastText;
+            so.ApplyModifiedProperties();
+
+            var cmObj = new GameObject("CurrencyManager_TestBug1", typeof(CurrencyManager));
+            var cm = cmObj.GetComponent<CurrencyManager>();
+            CurrencyManager.Instance = cm;
+
+            try
+            {
+                // EditMode testinde Unity Awake/OnEnable yaşam döngüsünü simüle et
+                area.SubscribeEvents();
+
+                // 1. Açılışta sahneden açık kalmış uyarı paneli otomatik kapanmalı
+                area.HideWarningMessageImmediate();
+                Assert.IsFalse(toastObj.activeSelf, "Açılışta eski uyarı toast paneli kapalı olmalıdır.");
+
+                // 2. Uyarı gösterildikten sonra kule seçilince veya slot değişince toast kapanmalı
+                area.ShowWarningMessage("Önce yükseltmek için bir kule seçin.");
+                Assert.IsTrue(toastObj.activeSelf);
+
+                Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+                tower.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+                tower.Select();
+                Assert.IsFalse(toastObj.activeSelf, "Kule seçildiğinde uyarı mesajı kapanmalıdır.");
+
+                area.ShowWarningMessage("Önce yükseltmek için bir kule seçin.");
+                _gameManager.NotifyBoardSlotsChanged();
+                Assert.IsFalse(toastObj.activeSelf, "Kule slota yerleştirildiğinde uyarı mesajı kapanmalıdır.");
+
+                // 3. Yetersiz para ile yükseltme kesinlikle engellenmeli
+                cm.SpendGold(cm.CurrentGold, false);
+                Assert.AreEqual(0, cm.CurrentGold);
+                area.UpdateUpgradeButtonInteractable();
+                Assert.IsFalse(upgradeBtn.interactable, "Altın 0 iken UpgradeBtn pasif olmalıdır.");
+
+                int levelBefore = tower.UpgradeLevel;
+                bool upgradedWithoutGold = tower.UpgradeController.TryPurchaseUpgrade(out string failReason);
+                Assert.IsFalse(upgradedWithoutGold, "Yetersiz altınla yükseltme yapılmamalıdır.");
+                Assert.IsFalse(string.IsNullOrEmpty(failReason), "Yetersiz bakiye durumunda uyarı nedeni dönmelidir.");
+                Assert.AreEqual(levelBefore, tower.UpgradeLevel, "Başarısız yükseltmede kule seviyesi değişmemelidir.");
+
+                // 4. CurrencyManager yokken de yükseltme kesinlikle engellenmeli
+                CurrencyManager.Instance = null;
+                Assert.IsFalse(tower.UpgradeController.TryPurchaseUpgrade(out _), "CurrencyManager yokken ücretsiz yükseltme yapılmamalıdır.");
+
+                // 5. Yeterli altın olduğunda yükseltme başarılı olmalı ve bakiye düşmeli
+                CurrencyManager.Instance = cm;
+                int upgradeCost = tower.NextUpgradeCost;
+                cm.AddGold(upgradeCost + 100, false);
+                int goldBefore = cm.CurrentGold;
+
+                area.UpdateUpgradeButtonInteractable();
+                Assert.IsTrue(upgradeBtn.interactable, "Yeterli altın varken UpgradeBtn aktif olmalıdır.");
+
+                area.UpgradeShieldDefense();
+                Assert.AreEqual(levelBefore + 1, tower.UpgradeLevel, "Yeterli altınla yükseltme başarılı olmalıdır.");
+                Assert.AreEqual(goldBefore - upgradeCost, cm.CurrentGold, "Yükseltme maliyeti bakiyeden düşülmelidir.");
+            }
+            finally
+            {
+                Tower.DeselectAll();
+                Object.DestroyImmediate(areaObj);
+                Object.DestroyImmediate(cmObj);
+                CurrencyManager.Instance = null;
+                PlayerPrefs.SetInt("Player_Gold", savedGold);
+            }
+        }
+
+        [Test]
+        public void UserBug2_ActiveSlots_AreVisibleAfterReset_AndInvisibleOrDisabledSlotsRejectDrop()
+        {
+            // Başlangıçta ActiveSlot_0 görünmez (alpha=0) ve pasif olsa bile ResetActiveSlotsAndRoads sonrası görünür olmalı
+            Image slot0Img = _activeSlots[0].GetComponent<Image>();
+            if (slot0Img == null) slot0Img = _activeSlots[0].gameObject.AddComponent<Image>();
+            slot0Img.color = new Color(0f, 0f, 0f, 0f);
+            slot0Img.enabled = false;
+
+            _gameManager.InitializeEnemyRoadsAndSlots();
+            _gameManager.ResetActiveSlotsAndRoads();
+
+            for (int i = 0; i < _activeSlots.Count; i++)
+            {
+                Image img = _activeSlots[i].GetComponent<Image>();
+                Collider2D col = _activeSlots[i].GetComponent<Collider2D>();
+                Assert.IsTrue(_activeSlots[i].gameObject.activeInHierarchy, $"ActiveSlot_{i} aktif olmalıdır.");
+                Assert.IsTrue(img != null && img.enabled && img.color.a > 0.9f, $"ActiveSlot_{i} görseli görünür olmalıdır.");
+                Assert.IsTrue(col == null || col.enabled, $"ActiveSlot_{i} collider'ı aktif olmalıdır.");
+            }
+
+            Tower tower = _gameManager.GameFactory.CreateTower(_towerPrefab, _towerDataSO, _gridSlots[0]);
+            tower.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+
+            Assert.IsTrue(tower.MovementController.IsValidDropSlot(_activeSlots[0]), "Görünür ve aktif slot bırakmaya izin vermelidir.");
+
+            // Görünmez (alpha=0) veya disabled slot bırakmayı reddetmeli
+            slot0Img.color = new Color(1f, 1f, 1f, 0f);
+            Assert.IsFalse(tower.MovementController.IsValidDropSlot(_activeSlots[0]), "Görünmeyen (alpha=0) aktif slota kule bırakılamamalıdır.");
+
+            slot0Img.color = Color.white;
+            slot0Img.enabled = false;
+            Assert.IsFalse(tower.MovementController.IsValidDropSlot(_activeSlots[0]), "Image bileşeni kapalı aktif slota kule bırakılamamalıdır.");
+
+            slot0Img.enabled = true;
+            _gameManager.DestroyActiveSlot(0);
+            Assert.IsFalse(tower.MovementController.IsValidDropSlot(_activeSlots[0]), "İmha edilmiş aktif slota kule bırakılamamalıdır.");
         }
         #endregion
         #endregion

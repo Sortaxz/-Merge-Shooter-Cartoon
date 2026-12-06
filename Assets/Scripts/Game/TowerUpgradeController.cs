@@ -152,7 +152,13 @@ namespace Game
             }
 
             cost = GetNextUpgradeCost();
-            if (CurrencyManager.Instance != null && !CurrencyManager.Instance.HasEnoughGold(cost))
+            if (CurrencyManager.Instance == null)
+            {
+                failReason = "Ekonomi sistemi hazır değil; yükseltme yapılamadı.";
+                return false;
+            }
+
+            if (!CurrencyManager.Instance.HasEnoughGold(cost))
             {
                 failReason = $"Yetersiz Altın! (Gereken: {cost})";
                 return false;
@@ -182,18 +188,19 @@ namespace Game
                     return false;
                 }
 
-                if (CurrencyManager.Instance != null && cost > 0)
+                if (cost > 0 && !CurrencyManager.Instance.SpendGold(cost, true))
                 {
-                    if (!CurrencyManager.Instance.SpendGold(cost, true))
-                    {
-                        failReason = $"Yetersiz Altın! (Gereken: {cost})";
-                        OnUpgradeFailed?.Invoke(failReason);
-                        return false;
-                    }
+                    failReason = $"Yetersiz Altın! (Gereken: {cost})";
+                    OnUpgradeFailed?.Invoke(failReason);
+                    return false;
                 }
 
                 if (!TryUpgrade())
                 {
+                    if (cost > 0)
+                    {
+                        CurrencyManager.Instance.AddGold(cost, true);
+                    }
                     failReason = "Yükseltme uygulanamadı.";
                     return false;
                 }

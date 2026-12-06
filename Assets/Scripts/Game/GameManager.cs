@@ -352,10 +352,15 @@ namespace Game
         {
             if (CurrencyManager.Instance == null)
             {
-                CurrencyManager cm = FindAnyObjectByType<CurrencyManager>();
+                CurrencyManager cm = FindAnyObjectByType<CurrencyManager>(FindObjectsInactive.Include);
                 if (cm == null)
                 {
-                    Debug.LogWarning($"[{nameof(GameManager)}] Sahnede CurrencyManager bulunamadı! Lütfen Editörde ekleyin.");
+                    cm = gameObject.AddComponent<CurrencyManager>();
+                    Debug.Log($"[{nameof(GameManager)}] Sahnede CurrencyManager bulunamadı; otomatik oluşturuldu.");
+                }
+                else
+                {
+                    CurrencyManager.Instance = cm;
                 }
             }
 
@@ -606,6 +611,7 @@ namespace Game
 
             if (activeTowersBgTransform != null)
             {
+                activeTowersBgTransform.gameObject.SetActive(true);
                 activeTowersBgTransform.SetAsFirstSibling();
                 activeSlots.Clear();
                 for (int i = 0; i < activeTowersBgTransform.childCount; i++)
@@ -613,11 +619,24 @@ namespace Game
                     Transform slot = activeTowersBgTransform.GetChild(i);
                     activeSlots.Add(slot);
 
-                    // Slot görselinin açık olduğunu garanti et
-                    var img = slot.GetComponent<UnityEngine.UI.Image>();
-                    if (img != null)
+                    if (slot != null)
                     {
-                        img.enabled = true;
+                        slot.gameObject.SetActive(true);
+                        var img = slot.GetComponent<UnityEngine.UI.Image>();
+                        if (img != null)
+                        {
+                            img.enabled = true;
+                            if (!IsActiveSlotDestroyed(i))
+                            {
+                                img.color = Color.white;
+                            }
+                        }
+
+                        var col = slot.GetComponent<Collider2D>();
+                        if (col != null)
+                        {
+                            col.enabled = !IsActiveSlotDestroyed(i);
+                        }
                     }
                 }
             }
@@ -774,6 +793,11 @@ namespace Game
             _isDefeated = false;
             CurrentPhase = GamePhase.None;
             StopPreparationCoroutine();
+
+            if (activeTowersBgTransform != null)
+            {
+                activeTowersBgTransform.gameObject.SetActive(true);
+            }
 
             if (activeSlots != null)
             {
