@@ -431,6 +431,44 @@ namespace Authentication.FirebaseImpl
             SetState(AuthenticationState.SignedOut);
         }
 
+        public async Task<bool> DeleteAccountAsync()
+        {
+            if (_isDisposed) return false;
+
+            bool deleted = true;
+
+#if FIREBASE_ENABLED
+            try
+            {
+                FirebaseUser userToDelete = _currentUser ?? (_auth != null ? _auth.CurrentUser : null);
+                if (userToDelete != null)
+                {
+                    await userToDelete.DeleteAsync();
+                    UnityEngine.Debug.Log($"[Auth] Firebase Auth kullanıcısı kalıcı olarak silindi: {userToDelete.UserId}");
+                }
+            }
+            catch (Exception ex)
+            {
+                UnityEngine.Debug.LogWarning($"[Auth] Firebase Auth kullanıcısı silinemedi ({ex.Message}); yerel oturum temizlenip çıkış yapılıyor.");
+                deleted = false;
+            }
+
+            if (_auth != null)
+            {
+                _auth.SignOut();
+            }
+            _currentUser = null;
+#endif
+
+            UnityEngine.PlayerPrefs.DeleteKey(LocalGuestIdPrefKey);
+            UnityEngine.PlayerPrefs.Save();
+
+            _isLocalFallback = false;
+            PlayerId = string.Empty;
+            SetState(AuthenticationState.SignedOut);
+            return await Task.FromResult(deleted);
+        }
+
         public void Dispose()
         {
             if (_isDisposed) return;

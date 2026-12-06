@@ -1,4 +1,4 @@
-✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (51/51)
+✔ TÜM KABUL TESTLERİ BAŞARIYLA GEÇTİ! (52/52)
 
 Geçen Testler:
 ✔ I01_AcceptanceTest_PreparationPhase_SpawnsOnlyTowers_NoEnemies
@@ -52,3 +52,4 @@ Geçen Testler:
 ✔ UserBug1_UpgradeToast_DismissesOnSelectionAndPlacement_AndBlocksUpgradeWithoutGold
 ✔ UserBug2_ActiveSlots_AreVisibleAfterReset_AndInvisibleOrDisabledSlotsRejectDrop
 ✔ AuthFlow_StartupRoute_OpensSignInWhenUnauthenticated_SkipsWhenPreviouslySignedIn
+✔ PauseMenu_OpensPausesGame_ClosesResumesGame_AndDeleteAccountClearsSessionAndOpensSignIn

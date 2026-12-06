@@ -131,7 +131,8 @@ namespace UI
         {
             if (_isBatchUpdating) return;
 
-            bool hasBlockingScreen = HasBlockingScreenOpen();
+            bool hasBlockingScreen = HasBlockingScreenOpen() ||
+                                     (PauseMenuController.Instance != null && PauseMenuController.Instance.IsPaused);
 
             if (hasBlockingScreen)
             {

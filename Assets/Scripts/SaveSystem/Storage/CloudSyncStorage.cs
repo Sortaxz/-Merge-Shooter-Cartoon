@@ -287,6 +287,60 @@ namespace SaveSystem.Storage
             return flushedCount;
         }
 
+        /// <summary>
+        /// Hesap silme sırasında ilgili kullanıcıya ait bekleyen kuyruğu, yerel dosyaları ve bulut verilerini temizler.
+        /// </summary>
+        public async Task<bool> DeleteAccountStorageAsync(string baseSaveName, string userId)
+        {
+            ClearPendingUploadsForUser(userId);
+
+            string scopedName = SaveKeyHelper.GetScopedLocalSaveName(baseSaveName, userId);
+            _localStorage.Delete(scopedName);
+
+            // Misafir / yerel hesap siliniyorsa legacy unscoped dosyayı da temizle
+            if (string.IsNullOrEmpty(userId) || userId.StartsWith("guest_", StringComparison.Ordinal))
+            {
+                _localStorage.Delete(SaveKeyHelper.GetScopedLocalSaveName(baseSaveName, string.Empty));
+                _localStorage.Delete(baseSaveName);
+            }
+
+            if (string.IsNullOrEmpty(userId))
+            {
+                return true;
+            }
+
+            try
+            {
+                return await _cloudService.DeleteUserAccountDataAsync(userId).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[CloudSyncStorage] Bulut hesap verisi silinemedi ({userId}): {ex.Message}");
+                return false;
+            }
+        }
+
+        public void ClearPendingUploadsForUser(string userId)
+        {
+            string prefix = string.IsNullOrEmpty(userId) ? "::" : $"{userId}::";
+            lock (_queueLock)
+            {
+                var keysToRemove = new List<string>();
+                foreach (var kvp in _pendingUploads)
+                {
+                    if (string.IsNullOrEmpty(userId) || kvp.Key.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        keysToRemove.Add(kvp.Key);
+                    }
+                }
+
+                for (int i = 0; i < keysToRemove.Count; i++)
+                {
+                    _pendingUploads.Remove(keysToRemove[i]);
+                }
+            }
+        }
+
         private SaveReadResult ReadLocalScoped(
             string localSaveName,
             string baseSaveName,

@@ -58,5 +58,28 @@ namespace SaveSystem.Cloud
             return await Task.FromResult(false);
 #endif
         }
+
+        public async Task<bool> DeleteUserAccountDataAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return true;
+
+#if FIREBASE_ENABLED
+            try
+            {
+                var dbRef = FirebaseDatabase.DefaultInstance.GetReference($"users/{userId}");
+                await dbRef.RemoveValueAsync();
+                Debug.Log($"[CloudSync] Firebase Realtime Database üzerindeki kullanıcı verileri silindi: users/{userId}");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[CloudSync] Firebase kullanıcı verileri silinemedi (users/{userId}): {ex.Message}");
+                return false;
+            }
+#else
+            await Task.Yield();
+            return true;
+#endif
+        }
     }
 }

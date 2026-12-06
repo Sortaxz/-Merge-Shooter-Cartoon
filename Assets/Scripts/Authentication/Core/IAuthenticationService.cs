@@ -27,6 +27,8 @@ namespace Authentication.Core
 
         Task<string> GetIdTokenAsync(bool forceRefresh = false);
 
+        Task<bool> DeleteAccountAsync();
+
         void SignOut();
     }
 }

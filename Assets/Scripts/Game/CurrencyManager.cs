@@ -163,6 +163,27 @@ namespace Game
             PlayerPrefs.Save();
         }
 
+        /// <summary>
+        /// Hesap silme veya çıkış durumunda altın/elmas bakiyesini ve ilgili PlayerPrefs anahtarlarını sıfırlar.
+        /// </summary>
+        public void ResetCurrencies(bool clearPrefs = true)
+        {
+            int prevGold = currentGold;
+            int prevGems = currentGems;
+            currentGold = 0;
+            currentGems = 0;
+
+            if (clearPrefs)
+            {
+                PlayerPrefs.DeleteKey("Player_Gold");
+                PlayerPrefs.DeleteKey("Player_Gems");
+                PlayerPrefs.Save();
+            }
+
+            OnGoldChanged?.Invoke(currentGold, -prevGold);
+            OnGemsChanged?.Invoke(currentGems, -prevGems);
+        }
+
         #region Altın (Gold) İşlemleri
         /// <summary>
         /// Kasaya altın ekler.

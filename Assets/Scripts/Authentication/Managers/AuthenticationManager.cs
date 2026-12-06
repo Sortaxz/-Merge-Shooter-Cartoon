@@ -294,6 +294,30 @@ namespace Authentication.Managers
         }
 
         /// <summary>
+        /// Aktif hesaba ait tüm bulut (Firebase Auth + Realtime DB), yerel kayıt dosyaları ve PlayerPrefs verilerini kalıcı olarak siler.
+        /// ÖNEMLİ: Veritabanı kuralları ($uid === auth.uid) nedeniyle önce DB/Save verileri, ardından Auth kullanıcısı silinir.
+        /// </summary>
+        public async Task<bool> DeleteAccountAsync()
+        {
+            string targetUserId = PlayerId;
+            bool dbCleared = true;
+
+            if (SaveSystem.SaveManager.Instance != null)
+            {
+                dbCleared = await SaveSystem.SaveManager.Instance.DeleteAllAccountDataAsync(targetUserId);
+            }
+
+            bool authDeleted = true;
+            if (_authService != null)
+            {
+                authDeleted = await _authService.DeleteAccountAsync();
+            }
+
+            ClearSavedSession();
+            return dbCleared && authDeleted;
+        }
+
+        /// <summary>
         /// Oyuncunun daha önce başarılı bir giriş yapıp yapmadığını döner.
         /// </summary>
         public static bool HasSavedSignInSession()

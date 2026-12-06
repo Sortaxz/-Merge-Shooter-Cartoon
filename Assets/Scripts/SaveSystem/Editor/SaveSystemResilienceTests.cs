@@ -70,6 +70,24 @@ namespace Tests
             {
                 return Store.TryGetValue(Key(userId, saveName), out value);
             }
+
+            public Task<bool> DeleteUserAccountDataAsync(string userId)
+            {
+                var keysToRemove = new List<string>();
+                string prefix = $"{userId}::";
+                foreach (var k in Store.Keys)
+                {
+                    if (k.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        keysToRemove.Add(k);
+                    }
+                }
+                for (int i = 0; i < keysToRemove.Count; i++)
+                {
+                    Store.Remove(keysToRemove[i]);
+                }
+                return Task.FromResult(true);
+            }
         }
 
         [SetUp]
@@ -472,6 +490,38 @@ namespace Tests
             Assert.AreEqual(SaveLoadStatus.LoadedFromCloud, saveSystem.LastLoadStatus);
             Assert.AreEqual(1234, loaded.Currency);
             Assert.IsTrue(File.Exists(disk.GetFilePath($"PlayerData_{uid}")));
+        }
+
+        [Test]
+        public void CloudSyncStorage_DeleteAccountStorage_ClearsCloudDiskBackupTempQuarantineAndQueue()
+        {
+            const string uid = "deleteUser123";
+            var disk = new DiskSaveStorage(_tempDir);
+            var cloud = new MockCloudSyncService();
+            var storage = new CloudSyncStorage(disk, cloud, () => uid);
+            var saveSystem = new DefaultSaveSystem(_serializer, _encryptor, storage);
+
+            // 2 revizyon yaz (.save ve .bak oluşsun), ardından başarısız upload ile kuyruğa ekle
+            SaveTwoRevisions(saveSystem, saveSystem.GetType().Name, 100, 200); // dummy
+            Assert.IsTrue(RunSync(() => saveSystem.SaveAsync(new PlayerData { OwnerPlayerId = uid, Currency = 500, Revision = 1 }, nameof(PlayerData))));
+            Assert.IsTrue(RunSync(() => saveSystem.SaveAsync(new PlayerData { OwnerPlayerId = uid, Currency = 800, Revision = 2 }, nameof(PlayerData))));
+            Assert.IsTrue(File.Exists(disk.GetFilePath($"PlayerData_{uid}")));
+            Assert.IsTrue(File.Exists(disk.GetBackupFilePath($"PlayerData_{uid}")));
+            Assert.IsTrue(cloud.TryGet(uid, nameof(PlayerData), out _));
+
+            // Kuyruğa başarısız bir yükleme bırak
+            cloud.ThrowOnUpload = true;
+            Assert.IsTrue(RunSync(() => saveSystem.SaveAsync(new PlayerData { OwnerPlayerId = uid, Currency = 900, Revision = 3 }, nameof(PlayerData))));
+            Assert.AreEqual(1, storage.PendingUploadCount);
+
+            cloud.ThrowOnUpload = false;
+            bool deleted = RunSync(() => storage.DeleteAccountStorageAsync(nameof(PlayerData), uid));
+
+            Assert.IsTrue(deleted);
+            Assert.AreEqual(0, storage.PendingUploadCount, "Bekleyen bulut yükleme kuyruğu temizlenmelidir.");
+            Assert.IsFalse(File.Exists(disk.GetFilePath($"PlayerData_{uid}")), ".save dosyası silinmelidir.");
+            Assert.IsFalse(File.Exists(disk.GetBackupFilePath($"PlayerData_{uid}")), ".bak dosyası silinmelidir.");
+            Assert.IsFalse(cloud.TryGet(uid, nameof(PlayerData), out _), "Bulut kaydı silinmelidir.");
         }
 
         // ====================================================================

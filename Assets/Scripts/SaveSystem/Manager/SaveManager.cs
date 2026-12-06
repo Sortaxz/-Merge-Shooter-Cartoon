@@ -329,6 +329,47 @@ namespace SaveSystem
             return flushed;
         }
 
+        /// <summary>
+        /// Hesap silme işleminde kullanıcının bulut verilerini, disk dosyalarını, önbelleğini ve PlayerPrefs kayıtlarını tamamen siler.
+        /// </summary>
+        public async Task<bool> DeleteAllAccountDataAsync(string explicitUserId = null)
+        {
+            string targetUid = !string.IsNullOrEmpty(explicitUserId) ? explicitUserId : GetActiveUserId();
+            bool cloudDeleted = true;
+
+            _isSaving = false;
+            _pendingSaveRequested = false;
+
+            if (_cloudSyncStorage != null)
+            {
+                cloudDeleted = await _cloudSyncStorage.DeleteAccountStorageAsync(nameof(PlayerData), targetUid);
+            }
+            else if (_saveSystem != null)
+            {
+                _saveSystem.Delete(nameof(PlayerData));
+            }
+
+            CurrentPlayerData = new PlayerData();
+            _isLoaded = false;
+            _hasUnresolvedCloudError = false;
+            _loadedUserId = string.Empty;
+            _lastLoadStatus = SaveLoadStatus.None;
+
+            if (Game.CurrencyManager.Instance != null)
+            {
+                Game.CurrencyManager.Instance.ResetCurrencies(clearPrefs: true);
+            }
+            else
+            {
+                PlayerPrefs.DeleteKey("Player_Gold");
+                PlayerPrefs.DeleteKey("Player_Gems");
+                PlayerPrefs.Save();
+            }
+
+            Debug.Log($"[SaveManager] Kullanıcıya ait tüm yerel ve bulut kayıtları temizlendi (uid={(string.IsNullOrEmpty(targetUid) ? "local" : targetUid)}).");
+            return cloudDeleted;
+        }
+
         private bool ValidateAccountOwnershipForSave(string activeUserId)
         {
             if (!string.Equals(activeUserId, _loadedUserId, StringComparison.Ordinal))

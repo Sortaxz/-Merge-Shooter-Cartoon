@@ -1961,6 +1961,12 @@ namespace Tests
             public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> LinkWithFacebookAsync(string accessToken) => SignInAnonymouslyAsync();
             public System.Threading.Tasks.Task<Authentication.Models.AuthenticationResult> LinkWithAppleAsync(string idToken, string rawNonce) => SignInAnonymouslyAsync();
             public System.Threading.Tasks.Task<string> GetIdTokenAsync(bool forceRefresh = false) => System.Threading.Tasks.Task.FromResult("mock_token");
+            public System.Threading.Tasks.Task<bool> DeleteAccountAsync()
+            {
+                PlayerId = string.Empty;
+                CurrentState = Authentication.Models.AuthenticationState.SignedOut;
+                return System.Threading.Tasks.Task.FromResult(true);
+            }
             public void SignOut() { PlayerId = string.Empty; CurrentState = Authentication.Models.AuthenticationState.SignedOut; }
             public void Dispose() { IsDisposed = true; OnStateChanged = null; }
         }
@@ -2333,6 +2339,111 @@ namespace Tests
                 {
                     PlayerPrefs.SetInt(Authentication.Managers.AuthenticationManager.HasSignedInPrefKey, 1);
                     PlayerPrefs.SetInt(Authentication.Managers.AuthenticationManager.LastAuthProviderPrefKey, prevProvider);
+                }
+                else
+                {
+                    Authentication.Managers.AuthenticationManager.ClearSavedSession();
+                }
+            }
+        }
+
+        [Test]
+        public void PauseMenu_OpensPausesGame_ClosesResumesGame_AndDeleteAccountClearsSessionAndOpensSignIn()
+        {
+            var prevAuth = Authentication.Managers.AuthenticationManager.Instance;
+            var prevUiMgr = UIManager.Instance;
+            int prevHasSignedIn = PlayerPrefs.GetInt(Authentication.Managers.AuthenticationManager.HasSignedInPrefKey, 0);
+            int prevGold = PlayerPrefs.GetInt("Player_Gold", 250);
+
+            var uiMgrObj = new GameObject("UIManager_PauseTest", typeof(UIManager));
+            var uiMgr = uiMgrObj.GetComponent<UIManager>();
+            var signInObj = new GameObject("SignIn", typeof(RectTransform), typeof(UIScreen));
+            var gamePlayObj = new GameObject("GamePlay", typeof(RectTransform), typeof(UIScreen));
+            signInObj.transform.SetParent(_mockCanvasObj.transform, false);
+            gamePlayObj.transform.SetParent(_mockCanvasObj.transform, false);
+
+            var signInScreen = signInObj.GetComponent<UIScreen>();
+            signInScreen.screenType = ScreenType.SignIn;
+            var gamePlayScreen = gamePlayObj.GetComponent<UIScreen>();
+            gamePlayScreen.screenType = ScreenType.GamePlay;
+
+            var pauseCtrlObj = new GameObject("PauseCtrl_Test", typeof(RectTransform), typeof(PauseMenuController));
+            pauseCtrlObj.transform.SetParent(_mockCanvasObj.transform, false);
+            var pauseCtrl = pauseCtrlObj.GetComponent<PauseMenuController>();
+
+            var pausePanel = new GameObject("PausePanel", typeof(RectTransform));
+            pausePanel.transform.SetParent(pauseCtrlObj.transform, false);
+            var confirmPanel = new GameObject("ConfirmDeletePanel", typeof(RectTransform));
+            confirmPanel.transform.SetParent(pausePanel.transform, false);
+
+            var authObj = new GameObject("AuthMgr_PauseTest", typeof(Authentication.Managers.AuthenticationManager));
+            var authMgr = authObj.GetComponent<Authentication.Managers.AuthenticationManager>();
+
+            var cmObj = new GameObject("CurrencyManager_PauseTest", typeof(CurrencyManager));
+            var cm = cmObj.GetComponent<CurrencyManager>();
+
+            try
+            {
+                typeof(UIManager).GetProperty("Instance").SetValue(null, uiMgr);
+                uiMgr.RegisterScreen(signInScreen);
+                uiMgr.RegisterScreen(gamePlayScreen);
+                uiMgr.OpenScreen(ScreenType.GamePlay);
+
+                Authentication.Managers.AuthenticationManager.Instance = authMgr;
+                var mockSvc = new MockAsyncAuthService();
+                mockSvc.InitGate.SetResult(true);
+                authMgr.SetAuthenticationService(mockSvc);
+
+                CurrencyManager.Instance = cm;
+                cm.AddGold(750, false);
+                Authentication.Managers.AuthenticationManager.SaveSignedInSession(Authentication.Models.AuthenticationProvider.Anonymous);
+
+                pauseCtrl.SetReferences(null, pausePanel, null, null, null, null, null, confirmPanel, null, null, null);
+
+                // 1. Pause açıldığında panel görünmeli ve oyun akışı durmalı
+                pauseCtrl.OpenPause();
+                Assert.IsTrue(pauseCtrl.IsPaused);
+                Assert.IsTrue(pausePanel.activeSelf);
+                Assert.IsTrue(_gameManager.IsGamePaused);
+                Assert.AreEqual(0f, Time.timeScale, 0.001f);
+
+                // 2. Pause kapatıldığında panel kapanmalı ve oyun akışı kaldığı yerden devam etmeli
+                pauseCtrl.ClosePause();
+                Assert.IsFalse(pauseCtrl.IsPaused);
+                Assert.IsFalse(pausePanel.activeSelf);
+                Assert.IsFalse(_gameManager.IsGamePaused);
+                Assert.AreEqual(1f, Time.timeScale, 0.001f);
+
+                // 3. Hesabı Sil onay akışı -> session & veriler temizlenip SignIn açılmalı
+                pauseCtrl.OpenPause();
+                pauseCtrl.OpenDeleteConfirmation();
+                Assert.IsTrue(confirmPanel.activeSelf);
+
+                var delTask = pauseCtrl.DeleteAccountAndResetAsync();
+                bool delOk = System.Threading.Tasks.Task.Run(async () => await delTask).GetAwaiter().GetResult();
+
+                Assert.IsTrue(delOk);
+                Assert.IsFalse(pausePanel.activeSelf);
+                Assert.IsFalse(confirmPanel.activeSelf);
+                Assert.IsFalse(Authentication.Managers.AuthenticationManager.HasSavedSignInSession(), "Hesap silindikten sonra kayıtlı oturum temizlenmelidir.");
+                Assert.IsTrue(signInObj.activeSelf, "Hesap silindikten sonra SignIn ekranı açılmalıdır.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(pauseCtrlObj);
+                Object.DestroyImmediate(authObj);
+                Object.DestroyImmediate(cmObj);
+                Object.DestroyImmediate(uiMgrObj);
+                Object.DestroyImmediate(signInObj);
+                Object.DestroyImmediate(gamePlayObj);
+                Authentication.Managers.AuthenticationManager.Instance = prevAuth;
+                typeof(UIManager).GetProperty("Instance").SetValue(null, prevUiMgr);
+                CurrencyManager.Instance = null;
+                Time.timeScale = 1f;
+                PlayerPrefs.SetInt("Player_Gold", prevGold);
+                if (prevHasSignedIn == 1)
+                {
+                    PlayerPrefs.SetInt(Authentication.Managers.AuthenticationManager.HasSignedInPrefKey, 1);
                 }
                 else
                 {

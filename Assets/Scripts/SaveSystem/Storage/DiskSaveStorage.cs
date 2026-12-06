@@ -54,6 +54,31 @@ namespace SaveSystem.Storage
             {
                 TryDeleteFile(GetFilePath(saveName));
                 TryDeleteFile(GetBackupFilePath(saveName));
+
+                // İlgili saveName'e ait yarım kalmış .tmp veya karantina dosyalarını da temizle
+                try
+                {
+                    if (Directory.Exists(_basePath))
+                    {
+                        foreach (string tmp in Directory.GetFiles(_basePath, $"{saveName}.*.save.tmp"))
+                        {
+                            TryDeleteFile(tmp);
+                        }
+                    }
+
+                    string quarantineDir = GetQuarantineDirectoryPath();
+                    if (Directory.Exists(quarantineDir))
+                    {
+                        foreach (string corrupt in Directory.GetFiles(quarantineDir, $"{saveName}_*.corrupt"))
+                        {
+                            TryDeleteFile(corrupt);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Temizlik hatası ana silme akışını engellememeli
+                }
             }
         }
 
