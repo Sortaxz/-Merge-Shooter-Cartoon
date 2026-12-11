@@ -22,6 +22,8 @@ namespace UI
         [SerializeField] private Button resumeButton;
         [SerializeField] private Button closeButton;
         [SerializeField] private Button restartButton;
+        [SerializeField] private Button linkAccountButton;
+        [SerializeField] private TextMeshProUGUI linkAccountButtonText;
         [SerializeField] private Button deleteAccountButton;
         [SerializeField] private TextMeshProUGUI accountInfoText;
 
@@ -123,6 +125,7 @@ namespace UI
             if (resumeButton != null) resumeButton.onClick.AddListener(ClosePause);
             if (closeButton != null) closeButton.onClick.AddListener(ClosePause);
             if (restartButton != null) restartButton.onClick.AddListener(RestartLevelFromPause);
+            if (linkAccountButton != null) linkAccountButton.onClick.AddListener(OpenAccountLinkingFromPause);
             if (deleteAccountButton != null) deleteAccountButton.onClick.AddListener(OpenDeleteConfirmation);
             if (confirmDeleteYesButton != null) confirmDeleteYesButton.onClick.AddListener(OnConfirmDeleteClicked);
             if (confirmDeleteCancelButton != null) confirmDeleteCancelButton.onClick.AddListener(CloseDeleteConfirmation);
@@ -134,6 +137,7 @@ namespace UI
             if (resumeButton != null) resumeButton.onClick.RemoveListener(ClosePause);
             if (closeButton != null) closeButton.onClick.RemoveListener(ClosePause);
             if (restartButton != null) restartButton.onClick.RemoveListener(RestartLevelFromPause);
+            if (linkAccountButton != null) linkAccountButton.onClick.RemoveListener(OpenAccountLinkingFromPause);
             if (deleteAccountButton != null) deleteAccountButton.onClick.RemoveListener(OpenDeleteConfirmation);
             if (confirmDeleteYesButton != null) confirmDeleteYesButton.onClick.RemoveListener(OnConfirmDeleteClicked);
             if (confirmDeleteCancelButton != null) confirmDeleteCancelButton.onClick.RemoveListener(CloseDeleteConfirmation);
@@ -171,6 +175,7 @@ namespace UI
             }
 
             RefreshAccountInfoLabel();
+            RefreshLinkAccountOption();
 
             if (pausePanel != null)
             {
@@ -240,6 +245,52 @@ namespace UI
             if (GameManager.Instance != null)
             {
                 GameManager.Instance.RestartCurrentLevel();
+            }
+        }
+
+        /// <summary>
+        /// Misafir oturumundaki oyuncunun Pause üzerinden sosyal hesap bağlamasını (ödüllü: +50 Elmas) başlatır.
+        /// </summary>
+        public void OpenAccountLinkingFromPause()
+        {
+            if (_isDeletingAccount) return;
+
+            ClosePause();
+
+            var authUi = FindAnyObjectByType<Authentication.UI.AuthenticationUIController>(FindObjectsInactive.Include);
+            if (authUi != null)
+            {
+                authUi.OpenForAccountLinking();
+            }
+            else if (UIManager.Instance != null)
+            {
+                UIManager.Instance.OpenScreen(ScreenType.SignIn);
+            }
+        }
+
+        private void RefreshLinkAccountOption()
+        {
+            if (linkAccountButton == null) return;
+
+            bool isGuest = AuthenticationManager.Instance == null || AuthenticationManager.Instance.IsGuestSession();
+            linkAccountButton.gameObject.SetActive(isGuest);
+
+            if (isGuest && linkAccountButtonText != null)
+            {
+                bool rewardClaimed = AuthenticationManager.HasClaimedAccountLinkReward();
+                int highestLevel = SaveSystem.SaveManager.Instance?.CurrentPlayerData?.HighestUnlockedLevel ?? 1;
+                if (!rewardClaimed && highestLevel >= 3)
+                {
+                    linkAccountButtonText.text = $"Hesabı Bağla (+{AuthenticationManager.AccountLinkGemReward} Elmas!)";
+                }
+                else if (!rewardClaimed)
+                {
+                    linkAccountButtonText.text = $"Hesabı Bağla (+{AuthenticationManager.AccountLinkGemReward} Elmas)";
+                }
+                else
+                {
+                    linkAccountButtonText.text = "Hesabı Bağla";
+                }
             }
         }
 

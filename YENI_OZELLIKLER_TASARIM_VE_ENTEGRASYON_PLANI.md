@@ -32,8 +32,8 @@ Mevcut **Merge Shooter Cartoon** prototipi; 6 bağımsız koridorlu aktif savunm
   2. **Kalıcı Meta Birimleri (`MetaGold` / `Gems` / `WorkshopParts`):**
      * Bölüm zaferi, yıldız bonusu, rütbe ödülü ve günlük görevlerden kazanılır.
      * Yenilgide **sıfırlanmaz**; Silah Atölyesi, Skin, Rütbe Silahı açma ve Ordu/Kalıcı yükseltmelerde harcanır.
-* **Kod Entegrasyonu:** `CurrencyManager.cs` içine `RunGold` (oturum içi, diske yazılmaz) ve `MetaGold` / `Gems` (kalıcı, `PlayerData` ile senkron) ayrımı eklenir. `EconomySettingsSO.cs` içine `RunGoldToMetaConversionRate` ve seviye başlangıç bütçesi eklenir.
-* **Hedef Faz:** **Aşama 1.5 (Ekonomi Temeli — Faz 2'den Önce).**
+* **Kod Entegrasyonu (`TAMAMLANDI — Faz 1 Adım 7`):** `CurrencyManager.cs` içine `RunGold` (oturum içi, diske yazılmaz, `ResetRunGold()` ile yenilgide sıfırlanır) ve `MetaGold` / `Gems` (kalıcı, `PlayerData` ile senkron) ayrımı eklendi. `EconomySettingsSO.cs` içine `runGoldToMetaConversionRate` ve `startingRunGold`, `GameplayData.cs` içine `startingRunGold` eklendi.
+* **Durum:** **Tamamlandı** (`YOL_HARITASI_VE_BUYUME_PLANI.md` — **Faz 1 Adım 7**).
 
 ---
 
@@ -144,22 +144,22 @@ Mevcut **Merge Shooter Cartoon** prototipi; 6 bağımsız koridorlu aktif savunm
 
 ---
 
-## 3. Özelliklerin Mevcut Fazlara Dağılım Özeti (Ne Zaman Eklenecek?)
+## 3. Özelliklerin Birleşik Ana Plana Dağılım Özeti (Ne Zaman Eklenecek?)
 
-Mevcut [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) düzeni bozulmadan yeni özellikler şu sırayla takılır:
+[`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) (8 Aralık 2026 birleşik sıralı plan) içinde bu özellikler aşağıdaki **kesintisiz adım numaralarıyla** yer alır:
 
-| Sıra | Yeni Özellik | Hangi Aşamaya Bağlanır? | Bağımlılık |
-| :---: | :--- | :--- | :--- |
-| **20** | Çift Katmanlı Yeni Para Sistemi (`RunGold` yenilgide sıfırlanır + Kalıcı `MetaGold`/`Gems`) | **Aşama 1 Sonu (1.5)** | Mevcut `CurrencyManager` ve `EconomySettingsSO` doğrulaması (Madde 1) |
-| **21** | Seviyeye Entegre Dinamik Slot Artma / Azalma | **Aşama 2** | Tek slot doluluk kuralı (Madde 4) ve sürtünmesiz Seviye 1 akışı (Madde 7–8) |
-| **22** | Özel Yetenek Kartları (Ateş Topu, Havan, Ok Yağmuru, Buz Şoku) | **Aşama 3** | Kule rolleri ve `ApplySlow` / AoE hasar altyapısı (Madde 11) |
-| **23** | Ücretli Bot Gönderme (Seviye Geçişine Entegre) + Slot Artırma/Odaklama | **Aşama 3** | `RunGold` (Madde 20) + Dinamik Slotlar (Madde 21) |
-| **24** | Seviye 10+ İmza Bot Dalgaları (Özel Dalga Desenleri) | **Aşama 3–4** | Boss mekanikleri (Madde 12) ve Seviye 11–100 açılımı (Madde 15) |
-| **25** | Rütbe Sistemi ve Rütbelere Özel Silahlar | **Aşama 4** | `PlayerData` kalıcı kayıt/geri yükleme (Madde 5) |
-| **26** | Silah Atölyesi (Kendi Silahını İnşa Etme) + Atölye Silahıyla Oyuna Başlama | **Aşama 4** | Rütbe Sistemi (Madde 25) + Kalıcı Meta Ekonomi (Madde 20) |
-| **27** | Ordu Sekmesi (Asker Birimleri & Kalıcı Güç Yükseltmesi — Hibrit) | **Aşama 4** | Atölye & Kalıcı Geliştirme Ekranı (Madde 13 & 26) |
-| **28** | Silahlara Skin Sistemi (Kozmetik Görsel + Mermi/Işın Teması) | **Aşama 5** | `TowerVisualController` + Mağaza/IAP altyapısı (Madde 17) |
-| **29** | Oto Yükseltme (Auto-Upgrade Yardımcısı) | **Aşama 5** | Ödüllü Reklam / No-Ads paketi (Madde 16–17) |
+| Sıra | Yeni Özellik | Birleşik Plandaki Yeri | Durum | Bağımlılık |
+| :---: | :--- | :--- | :---: | :--- |
+| **7** | Çift Katmanlı Yeni Para Sistemi (`RunGold` yenilgide sıfırlanır + Kalıcı `MetaGold`/`Gems`) | **Faz 1 — Adım 7** | **Tamamlandı** | `CurrencyManager` ve `EconomySettingsSO` (Adım 1) |
+| **12** | Seviyeye Entegre Dinamik Slot Artma / Azalma | **Faz 2 — Adım 12** | Yapılacak | Tek slot doluluk kuralı (Adım 4) ve ilk açılış/öğretici (Adım 9–10) |
+| **15** | Özel Yetenek Kartları (Ateş Topu, Havan, Ok Yağmuru, Buz Şoku) + Barikat | **Faz 3 — Adım 15** | Yapılacak | Kule rolleri ve `ApplySlow` / AoE hasar altyapısı (Adım 14) |
+| **17** | Ücretli Bot Gönderme (Seviye Geçişine Entegre) + Slot Odaklama | **Faz 3 — Adım 17** | Yapılacak | `RunGold` (Adım 7) + Dinamik Slotlar (Adım 12) |
+| **18** | Seviye 10+ İmza Bot Dalgaları (Özel Dalga Desenleri) | **Faz 3 — Adım 18** | Yapılacak | Boss mekanikleri (Adım 16) ve ilk 10 bölüm dengesi |
+| **21** | Rütbe Sistemi ve Rütbelere Özel Silahlar | **Faz 4 — Adım 21** | Yapılacak | `PlayerData` kalıcı kayıt/geri yükleme (Adım 5) & arşiv/meta (Adım 19) |
+| **22** | Silah Atölyesi (Kendi Silahını İnşa Etme) + Atölye Silahıyla Oyuna Başlama | **Faz 4 — Adım 22** | Yapılacak | Rütbe Sistemi (Adım 21) + Kalıcı Meta Ekonomi (Adım 7) |
+| **23** | Ordu Sekmesi (Asker Birimleri & Kalıcı Güç Yükseltmesi — Hibrit) | **Faz 4 — Adım 23** | Yapılacak | Atölye & Kalıcı Geliştirme Ekranı (Adım 19 & 22) |
+| **24** | Silahlara Skin Sistemi (Kozmetik Görsel + Mermi/Işın Teması) | **Faz 5 — Adım 24** | Yapılacak | `TowerVisualController` + Mağaza/Kozmetik altyapısı (Adım 19) |
+| **27** | Oto Yükseltme (Auto-Upgrade Yardımcısı) | **Faz 5 — Adım 27** | Yapılacak | Ödüllü Reklam / No-Ads paketi (Adım 25–26) |
 
 ---
 

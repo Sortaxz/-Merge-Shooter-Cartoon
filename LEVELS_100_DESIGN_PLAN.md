@@ -1,5 +1,7 @@
 # 🗺️ 100 Seviyelik Kapsamlı Oyun Dengeleme ve Seviye Tasarım Planı (Master 100-Level Design Plan)
 
+> **Birleşik Ana Plan Bağlantısı (8 Aralık 2026):** İlk 10 seviye (`GameplayData_Level01..10.asset`) **Faz 1 — Adım 1** ile oluşturulmuştur. İlk 10 bölüm + 3 meydan okuma dengelemesi **Faz 3 — Adım 18**'de, Seviye 11–100'ün kademeli oyuna açılması ise **Faz 4 — Adım 20**'de yürütülür ([`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md)).
+
 Bu belge, **Merge Shooter Cartoon** oyunu için 1. seviyeden 100. seviyeye kadar tasarlanan tüm oyun içi dinamikleri, zorluk eğrisini (difficulty curve), düşman dalga dağılımlarını, kule birleştirme (merge) gereksinimlerini, ekonomi/ödül dengesini ve boss savaşlarını içermektedir.
 
 Tüm veriler makine tarafından okunabilir formatta [`LEVELS_100_MASTER_DATA.json`](file:///d:/-Merge-Shooter-Cartoon/LEVELS_100_MASTER_DATA.json) dosyasında saklanmaktadır. İstendiğinde tek tıkla oyuna aktarılabilir.

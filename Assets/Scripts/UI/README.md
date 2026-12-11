@@ -87,3 +87,11 @@ UIManager.Instance.CloseScreen(ScreenType.Settings);
 // Listede bulunan tüm UIScreen'leri gizler.
 UIManager.Instance.CloseAllScreens();
 ```
+
+---
+
+## 🎯 Adım 10 & 10A: Merge Önizleme ve Mikro-Öğretici Bileşenleri
+
+* **[`MergePreviewController.cs`](MergePreviewController.cs):** `TowerMovementController.OnDragPreviewUpdated` / `OnDragPreviewCleared` olaylarını dinler. Sürükleme sırasında hedef slottaki birleşme sonucunu (`T{N}+T{N} → T{N+1}` ve hasar), Tier 10 sınırını (`MAX TIER`) ve aktif koridordan çekilen kulelerde `HAT X BOŞALIR!` uyarısını raycast engellemeden (`blocksRaycasts = false`) gösterir.
+* **[`MicroTutorialController.cs`](MicroTutorialController.cs):** Seviye 1 ve 2'de savaş akışını durdurmadan `DragToActiveSlot`, `BuyFirstTower` ve `MergeMatchingTowers` adımlarını yönetir. `Atla (Skip)` düğmesi kalıcıdır (`PlayerData.TutorialCompleted` + `PlayerPrefs`).
+* **[`TutorialPointerPresenter.cs`](Tutorial/TutorialPointerPresenter.cs) & [`MicroTutorialOverlay.prefab`](../../Prefabs/UI/Tutorial/MicroTutorialOverlay.prefab) (Adım 10A):** CraftPix Type 2 el (`Hand1`/`Hand2`), yön oku (`Arrow`) ve hedef halkası (`Circle`) görsellerini ortak parmak ucu pivotuyla sunar; sürükleme/pause anlarında yalnız işaretçiyi gizler, tıklamaları engellemez ve eksik asset durumunda basit fallback'e döner. Sahnede `Tools -> Setup Micro-Tutorial & Merge Preview In Trail Scene` ile `Trail.unity` içine yerleştirilir. (Ayrıntı: [`Tutorial/README.md`](Tutorial/README.md))

@@ -29,13 +29,22 @@ namespace Game.Data
         private static EconomySettingsSO _runtimeFallback;
 
         [Header("Başlangıç Bakiyesi (Starting Currency)")]
-        [Tooltip("Yeni oyuncu veya sıfır kayıt durumunda başlangıç altın miktarı.")]
+        [Tooltip("Yeni oyuncu veya sıfır kayıt durumunda başlangıç kalıcı MetaGold miktarı.")]
         [Min(0)]
         [SerializeField] private int startingGold = 100;
 
         [Tooltip("Yeni oyuncu veya sıfır kayıt durumunda başlangıç elmas miktarı.")]
         [Min(0)]
         [SerializeField] private int startingGems = 10;
+
+        [Header("Çift Katmanlı Ekonomi (RunGold / MetaGold)")]
+        [Tooltip("Bölüm başında verilen varsayılan Savaş Altını (RunGold). GameplayData.StartingRunGold > 0 ise onu kullanır.")]
+        [Min(0)]
+        [SerializeField] private int startingRunGold = 100;
+
+        [Tooltip("Bölüm zaferle tamamlandığında artan RunGold'un kalıcı MetaGold'a dönüşüm oranı (0.25 = %25).")]
+        [Range(0f, 1f)]
+        [SerializeField] private float runGoldToMetaConversionRate = 0.25f;
 
         [Header("Kule Satın Alma Havuzu & Enflasyon (Buy Pool & Pricing)")]
         [Tooltip("Satın alma havuzuna dahil edilecek kule ScriptableObject listesi. Boş ise Resources/ScriptableObjects/Towers altından otomatik yüklenir.")]
@@ -158,6 +167,8 @@ namespace Game.Data
         #region Properties
         public int StartingGold => startingGold;
         public int StartingGems => startingGems;
+        public int StartingRunGold => startingRunGold;
+        public float RunGoldToMetaConversionRate => runGoldToMetaConversionRate;
         public IReadOnlyList<TowerDataSO> TowerBuyPool => towerBuyPool;
         public float BuyPriceInflationPerPurchase => buyPriceInflationPerPurchase;
         public float MaxBuyInflationMultiplier => maxBuyInflationMultiplier;
@@ -416,6 +427,17 @@ namespace Game.Data
             }
 
             return Mathf.Max(1, Mathf.RoundToInt(rawReward));
+        }
+
+        /// <summary>
+        /// Bölüm zaferle tamamlandığında artan savaş altınının (RunGold) kalıcı MetaGold'a dönüşüm miktarını hesaplar.
+        /// </summary>
+        public int CalculateVictoryMetaConversion(int remainingRunGold)
+        {
+            if (remainingRunGold <= 0 || runGoldToMetaConversionRate <= 0f)
+                return 0;
+
+            return Mathf.FloorToInt(remainingRunGold * runGoldToMetaConversionRate);
         }
     }
 }

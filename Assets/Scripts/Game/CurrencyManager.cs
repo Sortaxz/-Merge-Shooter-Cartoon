@@ -3,13 +3,13 @@ using UnityEngine;
 using Game.Data;
 using SaveSystem;
 using SaveSystem.Models;
-using SaveSystem.Models;
 
 namespace Game
 {
     /// <summary>
-    /// Oyuncunun Altın (Gold/Currency) ve Elmas (Gems) varlıklarını yöneten merkezi sınıf.
-    /// SaveManager ile senkronize çalışır, eventler yayınlar ve harcama/kazanma kontrolleri sağlar.
+    /// Oyuncunun çift katmanlı ekonomisini yöneten merkezi sınıf:
+    /// 1) RunGold (Savaş Altını): Bölüm içi oturum parasıdır, diske yazılmaz, yenilgide sıfırlanır.
+    /// 2) MetaGold & Gems (Kalıcı Meta Birimleri): SaveManager/PlayerData ile senkronize kalıcı varlıklardır.
     /// </summary>
     public class CurrencyManager : MonoBehaviour
     {
@@ -20,20 +20,35 @@ namespace Game
         [SerializeField] private EconomySettingsSO economySettings;
 
         [Header("Başlangıç / Test Değerleri")]
-        [Tooltip("Save dosyası yoksa veya editör testlerinde kullanılacak varsayılan altın miktarı.")]
+        [Tooltip("Save dosyası yoksa veya editör testlerinde kullanılacak varsayılan kalıcı MetaGold miktarı.")]
         [SerializeField] private int initialGold = 100;
+        [Tooltip("Bölüm başında kullanılacak varsayılan Savaş Altını (RunGold) miktarı.")]
+        [SerializeField] private int initialRunGold = 100;
         [Tooltip("Save dosyası yoksa veya editör testlerinde kullanılacak varsayılan elmas miktarı.")]
         [SerializeField] private int initialGems = 10;
 
         [Header("Çalışma Zamanı Bakiyesi")]
-        [SerializeField] private int currentGold;
+        [Tooltip("Bölüm içi Savaş Altını (RunGold) — diske kaydedilmez, yenilgide sıfırlanır.")]
+        [SerializeField] private int currentRunGold;
+        [Tooltip("Kalıcı Meta Altını (MetaGold) — PlayerData.Currency ile senkronizedir.")]
+        [SerializeField] private int currentMetaGold;
         [SerializeField] private int currentGems;
 
         #region Events
         /// <summary>
-        /// Altın miktarı değiştiğinde tetiklenir: (int yeniMiktar, int fark/delta).
+        /// Bölüm içi Savaş Altını (RunGold) değiştiğinde tetiklenir: (int yeniMiktar, int fark/delta).
         /// </summary>
         public static event Action<int, int> OnGoldChanged;
+
+        /// <summary>
+        /// Bölüm içi Savaş Altını (RunGold) değiştiğinde tetiklenir: (int yeniMiktar, int fark/delta).
+        /// </summary>
+        public static event Action<int, int> OnRunGoldChanged;
+
+        /// <summary>
+        /// Kalıcı Meta Altını (MetaGold) değiştiğinde tetiklenir: (int yeniMiktar, int fark/delta).
+        /// </summary>
+        public static event Action<int, int> OnMetaGoldChanged;
 
         /// <summary>
         /// Elmas miktarı değiştiğinde tetiklenir: (int yeniMiktar, int fark/delta).
@@ -41,7 +56,16 @@ namespace Game
         public static event Action<int, int> OnGemsChanged;
         #endregion
 
-        public int CurrentGold => currentGold;
+        /// <summary>
+        /// Bölüm içi aktif Savaş Altını (RunGold). Oynanış içi harcamalar (Buy/Upgrade) bunu kullanır.
+        /// </summary>
+        public int CurrentGold => currentRunGold;
+        public int CurrentRunGold => currentRunGold;
+
+        /// <summary>
+        /// Bölümler arası kalıcı Meta Altını (MetaGold).
+        /// </summary>
+        public int CurrentMetaGold => currentMetaGold;
         public int CurrentGems => currentGems;
 
         public EconomySettingsSO EconomySettings
@@ -94,13 +118,14 @@ namespace Game
         }
 
         /// <summary>
-        /// SaveManager yüklemesi tamamlandığında bakiyeyi PlayerData'dan geri kurar ve HUD'u günceller (İ06).
+        /// SaveManager yüklemesi tamamlandığında kalıcı MetaGold ve Gems bakiyesini PlayerData'dan geri kurar (İ06).
+        /// RunGold oturum içi olduğu için buradan ezilmez.
         /// </summary>
         public void ApplyFromPlayerData(PlayerData data)
         {
             if (data == null) return;
 
-            int prevGold = currentGold;
+            int prevMetaGold = currentMetaGold;
             int prevGems = currentGems;
 
             // Hiç kaydedilmemiş sıfır hesapta başlangıç bakiyesini EconomySettings'ten ata
@@ -111,22 +136,24 @@ namespace Game
                 data.Gems = settings != null ? settings.StartingGems : initialGems;
             }
 
-            currentGold = Mathf.Max(0, data.Currency);
+            currentMetaGold = Mathf.Max(0, data.Currency);
             currentGems = Mathf.Max(0, data.Gems);
 
-            PlayerPrefs.SetInt("Player_Gold", currentGold);
+            PlayerPrefs.SetInt("Player_Gold", currentMetaGold);
             PlayerPrefs.SetInt("Player_Gems", currentGems);
             PlayerPrefs.Save();
 
-            OnGoldChanged?.Invoke(currentGold, currentGold - prevGold);
+            OnMetaGoldChanged?.Invoke(currentMetaGold, currentMetaGold - prevMetaGold);
             OnGemsChanged?.Invoke(currentGems, currentGems - prevGems);
         }
 
         /// <summary>
-        /// SaveManager üzerinden veya yerel kayıttan para birimlerini yükler.
+        /// SaveManager üzerinden veya yerel kayıttan kalıcı MetaGold/Gems birimlerini yükler
+        /// ve oturum içi RunGold başlangıç değerini hazırlar.
         /// </summary>
         public void LoadCurrencies()
         {
+            EconomySettingsSO settings = EconomySettings;
             if (SaveManager.Instance != null && SaveManager.Instance.IsLoaded && SaveManager.Instance.CurrentPlayerData != null)
             {
                 ApplyFromPlayerData(SaveManager.Instance.CurrentPlayerData);
@@ -134,22 +161,24 @@ namespace Game
             else
             {
                 // Fallback / Yerel PlayerPrefs (EconomySettings varsa başlangıç değerini oradan al)
-                EconomySettingsSO settings = EconomySettings;
                 int defaultGold = settings != null ? settings.StartingGold : initialGold;
                 int defaultGems = settings != null ? settings.StartingGems : initialGems;
-                currentGold = Mathf.Max(0, PlayerPrefs.GetInt("Player_Gold", defaultGold));
+                currentMetaGold = Mathf.Max(0, PlayerPrefs.GetInt("Player_Gold", defaultGold));
                 currentGems = Mathf.Max(0, PlayerPrefs.GetInt("Player_Gems", defaultGems));
             }
+
+            currentRunGold = Mathf.Max(0, settings != null ? settings.StartingRunGold : initialRunGold);
         }
 
         /// <summary>
-        /// Mevcut bakiyeyi SaveManager ve PlayerPrefs'e kaydeder.
+        /// Kalıcı MetaGold ve Gems bakiyesini SaveManager ve PlayerPrefs'e kaydeder.
+        /// RunGold oturum içi olduğundan diske yazılmaz.
         /// </summary>
         public void SyncToSaveSystem(bool triggerAutoSave = false)
         {
             if (SaveManager.Instance != null && SaveManager.Instance.CurrentPlayerData != null)
             {
-                SaveManager.Instance.CurrentPlayerData.Currency = currentGold;
+                SaveManager.Instance.CurrentPlayerData.Currency = currentMetaGold;
                 SaveManager.Instance.CurrentPlayerData.Gems = currentGems;
 
                 if (triggerAutoSave)
@@ -158,19 +187,22 @@ namespace Game
                 }
             }
 
-            PlayerPrefs.SetInt("Player_Gold", currentGold);
+            PlayerPrefs.SetInt("Player_Gold", currentMetaGold);
             PlayerPrefs.SetInt("Player_Gems", currentGems);
             PlayerPrefs.Save();
         }
 
         /// <summary>
-        /// Hesap silme veya çıkış durumunda altın/elmas bakiyesini ve ilgili PlayerPrefs anahtarlarını sıfırlar.
+        /// Hesap silme veya çıkış durumunda tüm para birimlerini ve ilgili PlayerPrefs anahtarlarını sıfırlar.
         /// </summary>
         public void ResetCurrencies(bool clearPrefs = true)
         {
-            int prevGold = currentGold;
+            int prevRunGold = currentRunGold;
+            int prevMetaGold = currentMetaGold;
             int prevGems = currentGems;
-            currentGold = 0;
+
+            currentRunGold = 0;
+            currentMetaGold = 0;
             currentGems = 0;
 
             if (clearPrefs)
@@ -180,52 +212,163 @@ namespace Game
                 PlayerPrefs.Save();
             }
 
-            OnGoldChanged?.Invoke(currentGold, -prevGold);
+            EmitRunGoldChanged(-prevRunGold);
+            OnMetaGoldChanged?.Invoke(currentMetaGold, -prevMetaGold);
             OnGemsChanged?.Invoke(currentGems, -prevGems);
         }
 
-        #region Altın (Gold) İşlemleri
+        #region Bölüm İçi Savaş Altını (RunGold) İşlemleri
         /// <summary>
-        /// Kasaya altın ekler.
+        /// Bölüm başlangıcında Savaş Altınını (RunGold) sıfırlayıp başlangıç bütçesini atar.
+        /// Kalıcı MetaGold'a dokunmaz.
         /// </summary>
-        public void AddGold(int amount, bool saveImmediately = false)
+        public void StartLevelRunGold(int? overrideStartingRunGold = null)
+        {
+            int prevRunGold = currentRunGold;
+            int startAmount = overrideStartingRunGold.HasValue
+                ? overrideStartingRunGold.Value
+                : (EconomySettings != null ? EconomySettings.StartingRunGold : initialRunGold);
+
+            currentRunGold = Mathf.Max(0, startAmount);
+            EmitRunGoldChanged(currentRunGold - prevRunGold);
+        }
+
+        /// <summary>
+        /// Yenilgi (Defeat) durumunda bölüm içi Savaş Altınını (RunGold) sıfırlar.
+        /// Kalıcı MetaGold ve Gems korunur.
+        /// </summary>
+        public void ResetRunGold()
+        {
+            int prevRunGold = currentRunGold;
+            if (prevRunGold == 0) return;
+
+            currentRunGold = 0;
+            Debug.Log($"[{nameof(CurrencyManager)}] Yenilgi: RunGold sıfırlandı (-{prevRunGold}). Kalıcı MetaGold korundu: {currentMetaGold}");
+            EmitRunGoldChanged(-prevRunGold);
+        }
+
+        /// <summary>
+        /// Zafer (Victory) anında artan RunGold'u EconomySettings.RunGoldToMetaConversionRate oranında kalıcı MetaGold'a dönüştürür.
+        /// </summary>
+        public int ConvertRunGoldToMetaOnVictory(bool saveImmediately = false)
+        {
+            int converted = EconomySettings != null
+                ? EconomySettings.CalculateVictoryMetaConversion(currentRunGold)
+                : Mathf.FloorToInt(Mathf.Max(0, currentRunGold) * 0.25f);
+
+            if (converted > 0)
+            {
+                AddMetaGold(converted, saveImmediately);
+                Debug.Log($"[{nameof(CurrencyManager)}] Zafer Dönüşümü: {currentRunGold} RunGold -> +{converted} MetaGold!");
+            }
+
+            return converted;
+        }
+
+        public void AddRunGold(int amount)
         {
             if (amount <= 0) return;
 
-            currentGold += amount;
-            Debug.Log($"[{nameof(CurrencyManager)}] +{amount} Altın eklendi! Toplam Altın: {currentGold}");
-
-            SyncToSaveSystem(saveImmediately);
-            OnGoldChanged?.Invoke(currentGold, amount);
+            currentRunGold += amount;
+            Debug.Log($"[{nameof(CurrencyManager)}] +{amount} RunGold eklendi! Toplam RunGold: {currentRunGold}");
+            EmitRunGoldChanged(amount);
         }
 
-        /// <summary>
-        /// Yeterli altın olup olmadığını kontrol eder.
-        /// </summary>
-        public bool HasEnoughGold(int amount)
+        public bool HasEnoughRunGold(int amount)
         {
-            return amount <= 0 || currentGold >= amount;
+            return amount <= 0 || currentRunGold >= amount;
         }
 
-        /// <summary>
-        /// Kasadan altın harcar. Yetersiz bakiye durumunda işlem yapmaz ve false döner.
-        /// Bakiyenin asla eksiye düşmemesini garanti eder.
-        /// </summary>
-        public bool SpendGold(int amount, bool saveImmediately = true)
+        public bool SpendRunGold(int amount)
         {
             if (amount <= 0) return true;
 
-            if (!HasEnoughGold(amount))
+            if (!HasEnoughRunGold(amount))
             {
-                Debug.LogWarning($"[{nameof(CurrencyManager)}] Yetersiz Altın! İstenen: {amount}, Mevcut: {currentGold}");
+                Debug.LogWarning($"[{nameof(CurrencyManager)}] Yetersiz RunGold! İstenen: {amount}, Mevcut: {currentRunGold}");
                 return false;
             }
 
-            currentGold = Mathf.Max(0, currentGold - amount);
-            Debug.Log($"[{nameof(CurrencyManager)}] -{amount} Altın harcandı! Kalan Altın: {currentGold}");
+            currentRunGold = Mathf.Max(0, currentRunGold - amount);
+            Debug.Log($"[{nameof(CurrencyManager)}] -{amount} RunGold harcandı! Kalan RunGold: {currentRunGold}");
+            EmitRunGoldChanged(-amount);
+            return true;
+        }
+
+        private void EmitRunGoldChanged(int delta)
+        {
+            OnRunGoldChanged?.Invoke(currentRunGold, delta);
+            OnGoldChanged?.Invoke(currentRunGold, delta);
+        }
+        #endregion
+
+        #region Oynanış Uyumlu Altın (RunGold Yönlendirmeli) İşlemleri
+        /// <summary>
+        /// Bölüm içi Savaş Altını (RunGold) ekler. (saveImmediately parametresi geriye dönük uyumluluk için korunur, RunGold diske yazılmaz.)
+        /// </summary>
+        public void AddGold(int amount, bool saveImmediately = false)
+        {
+            AddRunGold(amount);
+        }
+
+        /// <summary>
+        /// Yeterli bölüm içi Savaş Altını (RunGold) olup olmadığını kontrol eder.
+        /// </summary>
+        public bool HasEnoughGold(int amount)
+        {
+            return HasEnoughRunGold(amount);
+        }
+
+        /// <summary>
+        /// Bölüm içi Savaş Altını (RunGold) harcar.
+        /// </summary>
+        public bool SpendGold(int amount, bool saveImmediately = true)
+        {
+            return SpendRunGold(amount);
+        }
+        #endregion
+
+        #region Kalıcı Meta Altın (MetaGold) İşlemleri
+        /// <summary>
+        /// Kalıcı MetaGold kasasına altın ekler ve SaveSystem ile senkronize eder.
+        /// </summary>
+        public void AddMetaGold(int amount, bool saveImmediately = false)
+        {
+            if (amount <= 0) return;
+
+            currentMetaGold += amount;
+            Debug.Log($"[{nameof(CurrencyManager)}] +{amount} MetaGold eklendi! Toplam MetaGold: {currentMetaGold}");
 
             SyncToSaveSystem(saveImmediately);
-            OnGoldChanged?.Invoke(currentGold, -amount);
+            OnMetaGoldChanged?.Invoke(currentMetaGold, amount);
+        }
+
+        /// <summary>
+        /// Yeterli kalıcı MetaGold olup olmadığını kontrol eder.
+        /// </summary>
+        public bool HasEnoughMetaGold(int amount)
+        {
+            return amount <= 0 || currentMetaGold >= amount;
+        }
+
+        /// <summary>
+        /// Kalıcı MetaGold kasasından harcama yapar.
+        /// </summary>
+        public bool SpendMetaGold(int amount, bool saveImmediately = true)
+        {
+            if (amount <= 0) return true;
+
+            if (!HasEnoughMetaGold(amount))
+            {
+                Debug.LogWarning($"[{nameof(CurrencyManager)}] Yetersiz MetaGold! İstenen: {amount}, Mevcut: {currentMetaGold}");
+                return false;
+            }
+
+            currentMetaGold = Mathf.Max(0, currentMetaGold - amount);
+            Debug.Log($"[{nameof(CurrencyManager)}] -{amount} MetaGold harcandı! Kalan MetaGold: {currentMetaGold}");
+
+            SyncToSaveSystem(saveImmediately);
+            OnMetaGoldChanged?.Invoke(currentMetaGold, -amount);
             return true;
         }
         #endregion
@@ -277,7 +420,8 @@ namespace Game
 
         public void NotifyCurrencies()
         {
-            OnGoldChanged?.Invoke(currentGold, 0);
+            EmitRunGoldChanged(0);
+            OnMetaGoldChanged?.Invoke(currentMetaGold, 0);
             OnGemsChanged?.Invoke(currentGems, 0);
         }
     }

@@ -12,6 +12,10 @@ namespace Authentication.Managers
     {
         public const string HasSignedInPrefKey = "Auth_HasSignedIn";
         public const string LastAuthProviderPrefKey = "Auth_LastProvider";
+        public const string ExplicitSignInRequiredPrefKey = "Auth_RequireExplicitSignIn";
+        public const string LocalGuestIdPrefKey = "Auth_LocalGuestId";
+        public const string AccountLinkRewardClaimedPrefKey = "Auth_AccountLinkRewardClaimed";
+        public const int AccountLinkGemReward = 50;
 
         public static AuthenticationManager Instance { get; set; }
 
@@ -20,10 +24,22 @@ namespace Authentication.Managers
         private Task<bool> _sharedInitTask;
         private CancellationTokenSource _lifetimeCts;
         private bool _isDestroyed;
+        private string _offlineGuestPlayerId = string.Empty;
 
-        public AuthenticationState CurrentState => _authService?.CurrentState ?? AuthenticationState.Uninitialized;
-        public string PlayerId => _authService?.PlayerId ?? string.Empty;
-        public bool IsInitialized => _authService != null && _authService.IsInitialized;
+        public AuthenticationState CurrentState =>
+            !string.IsNullOrEmpty(_offlineGuestPlayerId)
+                ? AuthenticationState.SignedIn
+                : (_authService?.CurrentState ?? AuthenticationState.Uninitialized);
+
+        public string PlayerId =>
+            !string.IsNullOrEmpty(_authService?.PlayerId)
+                ? _authService.PlayerId
+                : _offlineGuestPlayerId;
+
+        public bool IsOfflineGuestSession =>
+            !string.IsNullOrEmpty(_offlineGuestPlayerId) && string.IsNullOrEmpty(_authService?.PlayerId);
+
+        public bool IsInitialized => (_authService != null && _authService.IsInitialized) || !string.IsNullOrEmpty(_offlineGuestPlayerId);
 
         public event Action<AuthenticationState> OnAuthenticationStateChanged;
 
@@ -260,7 +276,14 @@ namespace Authentication.Managers
             if (!await EnsureInitializedAsync())
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Google, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
 
-            return await _authService.LinkWithGoogleAsync(idToken, accessToken);
+            var result = await _authService.LinkWithGoogleAsync(idToken, accessToken);
+            if (result != null && result.Success)
+            {
+                _offlineGuestPlayerId = string.Empty;
+                SaveSignedInSession(AuthenticationProvider.Google);
+                TryGrantAccountLinkReward(AuthenticationProvider.Google);
+            }
+            return result;
         }
 
         public async Task<AuthenticationResult> LinkFacebookAccountAsync(string accessToken)
@@ -268,7 +291,14 @@ namespace Authentication.Managers
             if (!await EnsureInitializedAsync())
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Facebook, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
 
-            return await _authService.LinkWithFacebookAsync(accessToken);
+            var result = await _authService.LinkWithFacebookAsync(accessToken);
+            if (result != null && result.Success)
+            {
+                _offlineGuestPlayerId = string.Empty;
+                SaveSignedInSession(AuthenticationProvider.Facebook);
+                TryGrantAccountLinkReward(AuthenticationProvider.Facebook);
+            }
+            return result;
         }
 
         public async Task<AuthenticationResult> LinkAppleAccountAsync(string idToken, string rawNonce)
@@ -276,7 +306,14 @@ namespace Authentication.Managers
             if (!await EnsureInitializedAsync())
                 return AuthenticationResult.CreateFailure(AuthenticationProvider.Apple, "INITIALIZATION_FAILED", "Authentication system failed to initialize.");
 
-            return await _authService.LinkWithAppleAsync(idToken, rawNonce);
+            var result = await _authService.LinkWithAppleAsync(idToken, rawNonce);
+            if (result != null && result.Success)
+            {
+                _offlineGuestPlayerId = string.Empty;
+                SaveSignedInSession(AuthenticationProvider.Apple);
+                TryGrantAccountLinkReward(AuthenticationProvider.Apple);
+            }
+            return result;
         }
 
         public async Task<string> GetBackendIdTokenAsync()
@@ -289,7 +326,9 @@ namespace Authentication.Managers
 
         public void SignOut()
         {
+            _offlineGuestPlayerId = string.Empty;
             ClearSavedSession();
+            SetExplicitSignInRequired(true);
             _authService?.SignOut();
         }
 
@@ -313,7 +352,11 @@ namespace Authentication.Managers
                 authDeleted = await _authService.DeleteAccountAsync();
             }
 
+            _offlineGuestPlayerId = string.Empty;
             ClearSavedSession();
+            PlayerPrefs.DeleteKey(LocalGuestIdPrefKey);
+            PlayerPrefs.DeleteKey(AccountLinkRewardClaimedPrefKey);
+            SetExplicitSignInRequired(true);
             return dbCleared && authDeleted;
         }
 
@@ -325,10 +368,27 @@ namespace Authentication.Managers
             return PlayerPrefs.GetInt(HasSignedInPrefKey, 0) == 1;
         }
 
+        public static bool IsExplicitSignInRequired()
+        {
+            return PlayerPrefs.GetInt(ExplicitSignInRequiredPrefKey, 0) == 1;
+        }
+
+        public static void SetExplicitSignInRequired(bool required)
+        {
+            PlayerPrefs.SetInt(ExplicitSignInRequiredPrefKey, required ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        public static bool HasClaimedAccountLinkReward()
+        {
+            return PlayerPrefs.GetInt(AccountLinkRewardClaimedPrefKey, 0) == 1;
+        }
+
         public static void SaveSignedInSession(AuthenticationProvider provider)
         {
             PlayerPrefs.SetInt(HasSignedInPrefKey, 1);
             PlayerPrefs.SetInt(LastAuthProviderPrefKey, (int)provider);
+            PlayerPrefs.SetInt(ExplicitSignInRequiredPrefKey, 0);
             PlayerPrefs.Save();
         }
 
@@ -339,25 +399,98 @@ namespace Authentication.Managers
             PlayerPrefs.Save();
         }
 
+        public static AuthenticationProvider GetLastSavedProvider()
+        {
+            int raw = PlayerPrefs.GetInt(LastAuthProviderPrefKey, (int)AuthenticationProvider.Anonymous);
+            return Enum.IsDefined(typeof(AuthenticationProvider), raw)
+                ? (AuthenticationProvider)raw
+                : AuthenticationProvider.Anonymous;
+        }
+
         /// <summary>
-        /// Açılışta mevcut Firebase oturumunu veya önceki başarılı giriş oturumunu geri yüklemeyi dener.
+        /// Mevcut oturumun Misafir (veya çevrimdışı misafir) olup olmadığını döner.
+        /// </summary>
+        public bool IsGuestSession()
+        {
+            if (IsOfflineGuestSession)
+                return true;
+
+            if (!HasSavedSignInSession())
+                return true;
+
+            return GetLastSavedProvider() == AuthenticationProvider.Anonymous;
+        }
+
+        /// <summary>
+        /// Sosyal hesap bağlama tamamlandığında tek seferlik Elmas ödülünü (+50 Gems) verir.
+        /// </summary>
+        public static bool TryGrantAccountLinkReward(AuthenticationProvider provider)
+        {
+            if (provider == AuthenticationProvider.Anonymous)
+                return false;
+
+            if (HasClaimedAccountLinkReward())
+                return false;
+
+            PlayerPrefs.SetInt(AccountLinkRewardClaimedPrefKey, 1);
+            PlayerPrefs.Save();
+
+            if (Game.CurrencyManager.Instance != null)
+            {
+                Game.CurrencyManager.Instance.AddGems(AccountLinkGemReward, saveImmediately: true);
+            }
+
+            Debug.Log($"[AuthenticationManager] Sosyal hesap bağlama ödülü verildi: +{AccountLinkGemReward} Elmas ({provider}).");
+            return true;
+        }
+
+        /// <summary>
+        /// Açılışta sürtünmesiz giriş (Zero-Friction First Open) uygular:
+        /// - Kullanıcı açıkça çıkış yapmadıysa veya hesabını silmediyse, önceki oturumu geri yükler
+        ///   veya ilk açılışta otomatik Misafir oturumu açar (ağ yoksa yerel misafir fallback'i ile devam eder).
         /// </summary>
         public async Task<bool> TryRestorePreviousSessionAsync()
         {
-            if (!await EnsureInitializedAsync())
+            if (IsExplicitSignInRequired())
                 return false;
 
-            if (CurrentState == AuthenticationState.SignedIn && !string.IsNullOrEmpty(PlayerId))
+            bool initialized = await EnsureInitializedAsync();
+            if (initialized && CurrentState == AuthenticationState.SignedIn && !string.IsNullOrEmpty(_authService?.PlayerId))
             {
-                SaveSignedInSession(AuthenticationProvider.Anonymous);
+                _offlineGuestPlayerId = string.Empty;
+                SaveSignedInSession(GetLastSavedProvider());
                 return true;
             }
 
-            if (!HasSavedSignInSession())
-                return false;
+            if (initialized)
+            {
+                AuthenticationResult result = await SignInAsGuestAsync();
+                if (result != null && result.Success)
+                {
+                    _offlineGuestPlayerId = string.Empty;
+                    SaveSignedInSession(AuthenticationProvider.Anonymous);
+                    return true;
+                }
+            }
 
-            AuthenticationResult result = await SignInAsGuestAsync();
-            return result != null && result.Success;
+            // Ağ veya Firebase başlatma başarısız olsa bile ilk açılışta oyuna sürtünmesiz giriş (Offline Guest Fallback)
+            ActivateOfflineGuestFallback();
+            return true;
+        }
+
+        private void ActivateOfflineGuestFallback()
+        {
+            string localId = PlayerPrefs.GetString(LocalGuestIdPrefKey, string.Empty);
+            if (string.IsNullOrEmpty(localId))
+            {
+                localId = $"local_guest_{Guid.NewGuid():N}".Substring(0, 20);
+                PlayerPrefs.SetString(LocalGuestIdPrefKey, localId);
+            }
+
+            _offlineGuestPlayerId = localId;
+            SaveSignedInSession(AuthenticationProvider.Anonymous);
+            OnAuthenticationStateChanged?.Invoke(AuthenticationState.SignedIn);
+            Debug.Log($"[AuthenticationManager] Çevrimdışı Misafir oturumu etkinleştirildi: {_offlineGuestPlayerId}");
         }
 
         private async Task<bool> EnsureInitializedAsync()

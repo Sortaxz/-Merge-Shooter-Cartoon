@@ -207,6 +207,7 @@ namespace Game
         public static event Action<TowerDataSO, int> OnBuyOfferChanged; // (offerDataSO, effectivePrice)
         public static event Action OnBoardSlotsChanged;
         public static event Action<Tower> OnTowerUpgradedGlobal;
+        public static event Action<Tower, Tower, Tower> OnTowersMerged; // (source, target, mergedTower)
         #endregion
 
         #region Game Flow Pause / Resume State
@@ -413,7 +414,12 @@ namespace Game
 
             if (gameplayData != null)
             {
+                if (loadLevelOnStart)
+                {
+                    ClearAllTowersInScene();
+                }
                 SpawnFromGameplayData();
+                UI.MicroTutorialController.Instance?.EvaluateTutorialState();
                 return;
             }
 
@@ -1098,6 +1104,12 @@ namespace Game
             float elapsed = _combatDuration - _remainingCombatTime;
             Debug.LogWarning($"[{nameof(GameManager)}] BÖLÜM YENİLGİYLE BİTTİ! Sebep: {reason}. Koridorlar: {LostLaneCount}/{TotalLanesCount}, Öldürülen: {_killedEnemiesCount}/{TotalEnemiesCount}");
 
+            // Çift Katmanlı Ekonomi: Yenilgide bölüm içi Savaş Altını (RunGold) sıfırlanır, kalıcı MetaGold/Gems korunur.
+            if (CurrencyManager.Instance != null)
+            {
+                CurrencyManager.Instance.ResetRunGold();
+            }
+
             DefeatPopupController dp = DefeatPopupUI;
             if (dp != null)
             {
@@ -1209,7 +1221,9 @@ namespace Game
 
             if (CurrencyManager.Instance != null)
             {
-                CurrencyManager.Instance.AddGold(result.TotalGoldReward, false);
+                int convertedBonus = CurrencyManager.Instance.ConvertRunGoldToMetaOnVictory(false);
+                result.ConvertedRunGoldMetaBonus = convertedBonus;
+                CurrencyManager.Instance.AddMetaGold(result.TotalGoldReward, false);
                 if (result.TotalGemReward > 0)
                 {
                     CurrencyManager.Instance.AddGems(result.TotalGemReward, false);
@@ -1232,7 +1246,7 @@ namespace Game
 
             if (RewardVFXManager.Instance != null)
             {
-                RewardVFXManager.Instance.ShowTopBarRewardPopup(result.TotalGoldReward, result.TotalGemReward);
+                RewardVFXManager.Instance.ShowTopBarRewardPopup(result.TotalGoldReward + result.ConvertedRunGoldMetaBonus, result.TotalGemReward);
             }
 
             VictoryPopupController vp = VictoryPopupUI;
@@ -1812,6 +1826,12 @@ namespace Game
             CurrentWaveNumber = 1;
             TotalWavesCount = gameplayData.WaveCount > 0 ? gameplayData.WaveCount : Mathf.Clamp(Mathf.CeilToInt(TotalEnemiesCount / 4f), 2, 8);
 
+            if (CurrencyManager.Instance != null)
+            {
+                int? levelRunGoldOverride = gameplayData.StartingRunGold > 0 ? gameplayData.StartingRunGold : (int?)null;
+                CurrencyManager.Instance.StartLevelRunGold(levelRunGoldOverride);
+            }
+
             // UI panellerini seviye verileriyle (süre ve düşman hedefi) anında eşitle
             _combatDuration = gameplayData.TimeLimit;
             _remainingCombatTime = _combatDuration;
@@ -1901,6 +1921,18 @@ namespace Game
         }
 
         /// <summary>
+        /// K01: Hazırlık evresindeyken oyuncunun "Başlat / Hazır" düğmesiyle savaşı anında başlatmasını sağlar.
+        /// </summary>
+        public void BeginCombatNow()
+        {
+            if (CurrentPhase == GamePhase.Preparation)
+            {
+                RemainingPreparationTime = 0f;
+                StartCombatPhase();
+            }
+        }
+
+        /// <summary>
         /// K01 / İ01: Savaş evresini başlatır ve düşmanların sıralı üretimini tetikler.
         /// Savaş sırasında kule taşıma ve birleştirme tam olarak desteklenir.
         /// </summary>
@@ -1957,6 +1989,12 @@ namespace Game
             {
                 yield return null;
                 if (CurrentPhase != GamePhase.Combat) break;
+
+                // Mikro-öğretici aktifken savaş geri sayımını dondur (oyuncu rahatça adımları tamamlasın)
+                if (UI.MicroTutorialController.IsTutorialBlockingCombat)
+                {
+                    continue;
+                }
 
                 _remainingCombatTime = Mathf.Max(0f, _remainingCombatTime - Time.deltaTime);
 
@@ -2302,6 +2340,12 @@ namespace Game
             // İlk frame'de Canvas ve UI Layout hesaplamalarının kesinleşmesini bekle
             yield return null;
 
+            // Mikro-öğretici aktifken düşman üretimine başlama; oyuncu öğreticiyi bitirince veya Atla deyince başla
+            while (UI.MicroTutorialController.IsTutorialBlockingCombat && CurrentPhase == GamePhase.Combat && !_isDefeated)
+            {
+                yield return null;
+            }
+
             int targetTotalEnemies = gameplayData.EnemyCount;
             // Dalga sayısını ScriptableObject (GameplayData.WaveCount) üzerinden al
             TotalWavesCount = gameplayData.WaveCount > 0 ? gameplayData.WaveCount : Mathf.Clamp(Mathf.CeilToInt(targetTotalEnemies / 4f), 2, 8);
@@ -2467,6 +2511,23 @@ namespace Game
         /// </summary>
         public Func<int, (TowerDataSO dataSO, GameObject prefab)> MergeAssetResolverOverride { get; set; }
 
+        public struct MergePreviewInfo
+        {
+            public bool IsValid;
+            public bool IsMaxTierBlocked;
+            public TowerMergeFailureReason FailureReason;
+            public int CurrentTier;
+            public int NextTier;
+            public int MergedUpgradeLevel;
+            public float CurrentDamage;
+            public float NextDamage;
+            public float NextMaxHealth;
+            public bool WillVacateActiveLane;
+            public int VacatedLaneIndex;
+            public Transform TargetSlot;
+            public Transform SourceOriginSlot;
+        }
+
         /// <summary>
         /// İki kulenin birleştirilebilir olup olmadığını merkezi kurallara göre doğrular (B05).
         /// Maksimum tier (Tier 10), tier eşitliği, canlılık, geçerli slot ve üst seviye asset varlığını kontrol eder.
@@ -2474,6 +2535,132 @@ namespace Game
         public bool CanMergeTowers(Tower source, Tower target, out TowerMergeFailureReason failureReason)
         {
             return TryValidateMerge(source, target, out _, out _, out _, out failureReason);
+        }
+
+        /// <summary>
+        /// Sürükleme sırasında (NEW-FEATURE-003) Merge önizlemesini ve kaynak koridor boşalma riskini hesaplar.
+        /// </summary>
+        public bool TryGetMergePreview(Tower source, Tower target, Transform sourceOriginSlot, out MergePreviewInfo preview)
+        {
+            preview = default;
+            if (source == null || target == null)
+                return false;
+
+            int srcTier = source.Data != null ? source.Data.Tier : 1;
+            int originLane = GetLaneOfSlot(sourceOriginSlot);
+
+            bool valid = TryValidateMerge(source, target, out Transform targetSlot, out TowerDataSO nextDataSO, out _, out TowerMergeFailureReason reason);
+            preview.IsValid = valid;
+            preview.FailureReason = reason;
+            preview.IsMaxTierBlocked = reason == TowerMergeFailureReason.MaxTierReached;
+            preview.CurrentTier = srcTier;
+            preview.CurrentDamage = source.Data != null ? source.Data.Damage : 0f;
+            preview.SourceOriginSlot = sourceOriginSlot;
+            preview.TargetSlot = targetSlot;
+
+            if (valid && nextDataSO != null && nextDataSO.Data != null)
+            {
+                int srcUpg = source.UpgradeController != null ? source.UpgradeController.CurrentUpgradeLevel : 1;
+                int tgtUpg = target.UpgradeController != null ? target.UpgradeController.CurrentUpgradeLevel : 1;
+                preview.NextTier = nextDataSO.Data.Tier;
+                preview.MergedUpgradeLevel = EconomySettings != null
+                    ? EconomySettings.CalculateMergedUpgradeLevel(srcUpg, tgtUpg)
+                    : 1;
+                preview.NextDamage = nextDataSO.Data.Damage;
+                preview.NextMaxHealth = nextDataSO.Data.MaxHealth;
+            }
+            else
+            {
+                preview.NextTier = srcTier;
+            }
+
+            preview.VacatedLaneIndex = originLane;
+            preview.WillVacateActiveLane = originLane >= 0 && sourceOriginSlot != targetSlot;
+            return true;
+        }
+
+        /// <summary>
+        /// Tahtada birleştirilebilir durumda olan ilk kule çiftini döner (Mikro-Öğretici Seviye 2 rehberi için).
+        /// </summary>
+        public bool TryFindMergeablePair(out Tower first, out Tower second)
+        {
+            first = null;
+            second = null;
+            if (GameFactory == null) return false;
+
+            var allTowers = GameFactory.GetAllTowers(onlyActive: true);
+            if (allTowers == null || allTowers.Count < 2) return false;
+
+            for (int i = 0; i < allTowers.Count; i++)
+            {
+                Tower a = allTowers[i];
+                if (a == null || !a.gameObject.activeInHierarchy) continue;
+
+                for (int j = i + 1; j < allTowers.Count; j++)
+                {
+                    Tower b = allTowers[j];
+                    if (b == null || !b.gameObject.activeInHierarchy) continue;
+
+                    if (CanMergeTowers(a, b, out _))
+                    {
+                        first = a;
+                        second = b;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Hazırlık ızgarasındaki ilk kuleyi ve boş/görünür ilk aktif savaş slotunu döner (Mikro-Öğretici Seviye 1 için).
+        /// </summary>
+        public bool TryFindFirstGridTowerAndEmptyActiveSlot(out Tower gridTower, out Transform emptyActiveSlot)
+        {
+            gridTower = null;
+            emptyActiveSlot = null;
+
+            if (GameFactory != null)
+            {
+                var allTowers = GameFactory.GetAllTowers(onlyActive: true);
+                for (int i = 0; i < allTowers.Count; i++)
+                {
+                    Tower t = allTowers[i];
+                    if (t == null || !t.gameObject.activeInHierarchy) continue;
+
+                    Transform slot = t.MovementController != null && t.MovementController.CurrentSlot != null
+                        ? t.MovementController.CurrentSlot
+                        : t.transform.parent;
+
+                    if (slot != null && GetLaneOfSlot(slot) < 0)
+                    {
+                        gridTower = t;
+                        break;
+                    }
+                }
+            }
+
+            var slots = ActiveSlots;
+            if (slots != null)
+            {
+                for (int i = 0; i < slots.Count; i++)
+                {
+                    Transform s = slots[i];
+                    if (s == null || !s.gameObject.activeInHierarchy || IsActiveSlotDestroyed(i)) continue;
+
+                    var img = s.GetComponent<UnityEngine.UI.Image>();
+                    if (img != null && (!img.enabled || img.color.a <= 0.05f)) continue;
+
+                    if (IsSlotEmpty(s))
+                    {
+                        emptyActiveSlot = s;
+                        break;
+                    }
+                }
+            }
+
+            return gridTower != null && emptyActiveSlot != null;
         }
 
         private bool TryValidateMerge(
@@ -2707,6 +2894,7 @@ namespace Game
             }
 
             OnTowerSpawned?.Invoke(mergedTower);
+            OnTowersMerged?.Invoke(source, target, mergedTower);
             NotifyBoardSlotsChanged();
             SaveBoardSnapshotToSaveManager(autoSave: false);
             Debug.Log($"[{nameof(GameManager)}] Merge başarıyla tamamlandı: {mergedTower.name} (Tier {nextTier}, Upgrade Lv.{mergedTower.UpgradeLevel}) oluşturuldu!");

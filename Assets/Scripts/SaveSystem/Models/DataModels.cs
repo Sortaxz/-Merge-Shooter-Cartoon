@@ -18,6 +18,8 @@ namespace SaveSystem.Models
         public bool PendingCloudSync { get; set; } = false;
 
         public int Currency { get; set; }
+        [Newtonsoft.Json.JsonIgnore]
+        public int MetaGold { get => Currency; set => Currency = value; }
         public int Gems { get; set; }
 
         // İ06: Bölüm ilerlemesi, yıldızlar, kalıcı yükseltmeler ve tahta anlık görüntüsü
@@ -26,6 +28,10 @@ namespace SaveSystem.Models
         public Dictionary<int, int> LevelStars { get; set; } = new Dictionary<int, int>();
         public Dictionary<string, int> PermanentUpgrades { get; set; } = new Dictionary<string, int>();
         public List<SavedBoardTowerData> BoardTowers { get; set; } = new List<SavedBoardTowerData>();
+
+        // Adım 10 (NEW-FEATURE-003): Mikro-öğretici ilerleme durumu
+        public bool TutorialCompleted { get; set; } = false;
+        public int TutorialStep { get; set; } = 0;
 
         public SettingsData Settings { get; set; } = new SettingsData();
         public Dictionary<string, TowerData> Towers { get; set; } = new Dictionary<string, TowerData>();

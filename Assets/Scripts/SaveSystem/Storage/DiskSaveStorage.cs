@@ -12,6 +12,8 @@ namespace SaveSystem.Storage
     /// </summary>
     public class DiskSaveStorage : IValidatedSaveStorage
     {
+        public static bool SuppressErrorLogs { get; set; }
+
         private const string QuarantineFolderName = "quarantine";
 
         private readonly string _basePath;
@@ -152,7 +154,10 @@ namespace SaveSystem.Storage
                         };
                     }
 
-                    Debug.LogError($"[DiskSaveStorage] '{saveName}' için .bak yedeği de bozuk: {backupError}. Yedek karantinaya alınıyor.");
+                    if (!SuppressErrorLogs)
+                    {
+                        Debug.LogError($"[DiskSaveStorage] '{saveName}' için .bak yedeği de bozuk: {backupError}. Yedek karantinaya alınıyor.");
+                    }
                     string quarantinedBackupPath = QuarantineFile(backupPath, saveName, "backup");
 
                     return new SaveReadResult

@@ -1,5 +1,10 @@
 # DEVELOPMENT ROADMAP
 
+> **Birleşik Ana Plan Bağlantısı (8 Aralık 2026):** Bu doküman 5 Kasım 2026 tarihli keşif yol haritasıdır (`NEW-FEATURE-001..012`). Tüm aktif yürütme sırası için tek kaynak [`YOL_HARITASI_VE_BUYUME_PLANI.md`](../../YOL_HARITASI_VE_BUYUME_PLANI.md) dosyasıdır:
+> * `001` (tam tur/kampanya), `003` çekirdeği (güvenli merge) ve `004` tabanı (`RunGold/MetaGold`) → **Faz 1 (Adım 1, 3, 7) Tamamlandı**
+> * `002` (tehdit istihbaratı), `003` önizleme, `005` (ateş disiplini), `006` (kalkan eskortu), `007` (doktrin), `008` (enkaz rölesi), `009` (boss patterni), `010` (arşiv/ustalık/kozmetik) → **Faz 2–4 (Adım 10, 13, 14, 16, 17, 19) Yapılacak**
+> * `011` (sefer) & `012` (kondansatör) → **Faz 6 (Adım 32 — Opsiyonel V2)**
+
 Bu bir uygulama planıdır; görevler henüz yapılmadı. Süreler kişi-gün; takvim haftası değildir. Her görev kendi QA'sı ve sistem README'sini içerir. İlk uygulamada mevcut kullanıcı değişiklikleri korunup kaynak kontrolünde açık başlangıç noktası alınır; bu keşifte commit/worktree oluşturulmadı.
 
 ## Phase 1: Hızlı kazanımlar ve düşük maliyetli iyileştirmeler

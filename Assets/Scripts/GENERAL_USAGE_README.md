@@ -7,14 +7,14 @@ Oluşturduğumuz mimaride iki sistem de ayrı klasörlerde, kendi işlerinden so
 
 ---
 
-## 🎬 ADIM 1: Oyuna Giriş Akışı (Login Screen)
+## 🎬 ADIM 1: Sürtünmesiz İlk Açılış ve Giriş Akışı (Zero-Friction Open & Auth)
 
-Oyuncu uygulamayı ilk açtığında karşısına Login UI çıkar.
+Oyuncu uygulamayı **ilk kez** açtığında karşısına Login duvarı çıkmaz:
 
-1. Oyuncu **"Guest Login (Misafir Girişi)"** butonuna basar.
-2. `AuthenticationController`'daki buton event'i tetiklenir ve ekrandaki butonları kilitler (Spam koruması).
-3. `AuthenticationManager`, arka plandaki `FirebaseAuthenticationService` aracılığıyla Firebase'e istek atar.
-4. **Sonuç:** Firebase oyuncuya benzersiz bir ID (`UID`) verir. Bu UID, `AuthenticationManager.Instance.PlayerId` içerisine yazılır.
+1. `AuthenticationUIController.InitializeStartupRouteAsync()` açılışta `AuthenticationManager.IsExplicitSignInRequired()` bayrağını kontrol eder.
+2. Kullanıcı daha önce açıkça çıkış yapmadıysa veya hesabını silmediyse doğrudan `GamePlay` ekranı açılır; arka planda `AuthenticationManager.TryRestorePreviousSessionAsync()` mevcut oturumu geri yükler veya otomatik **Misafir (Guest)** oturumu oluşturur (ağ yoksa `ActivateOfflineGuestFallback()` ile yerel misafir kimliği kullanılır).
+3. Kullanıcı **Pause Menüsü -> Hesabı Sil** veya `SignOut()` ile açıkça çıkış yaparsa `Auth_RequireExplicitSignIn` işaretlenir ve bir sonraki açılışta/dönüşte `SignIn` ekranı (`Guest / Google / Facebook / Apple`) gösterilir.
+4. **Sonuç:** Firebase veya çevrimdışı misafir modülü oyuncuya benzersiz bir `PlayerId` sağlar.
 
 ---
 
@@ -62,14 +62,14 @@ Siz sadece tek bir kodla (`SaveGameAsync`) kaydet dediğinizde mimari şunları 
 
 ---
 
-## 🔗 ADIM 5: Hesabın Kaybolmaması (Account Linking)
+## 🔗 ADIM 5: Hesabın Kaybolmaması ve Ödüllü Bağlama (Account Linking)
 
-Bir gün oyuncu "Oyunumu silersem her şeyim gider, Google hesabıma bağlayayım" derse, Ayarlar menüsünde "Google ile Bağlan" butonuna basar.
+Bir gün oyuncu "Oyunumu silersem her şeyim gider, Google/Apple/Facebook hesabıma bağlayayım" derse, **Pause Menüsü** üzerinden **"Hesabı Bağla (+50 Elmas)"** butonuna basar (`PauseMenuController.OpenAccountLinkingFromPause` → `AuthenticationUIController.OpenForAccountLinking()`).
 
-1. UI, Google'ın eklentisinden dönen token'ı sisteme verir:
-   `await AuthenticationManager.Instance.LinkGoogleAccountAsync(token);`
-2. Firebase, mevcut Guest hesabını alıp Google kimliği ile birleştirir.
-3. **Önemli Kısım:** Oyuncunun Firebase `UID`'si değişmediği için (ABC12345 olarak kaldığı için), daha önce Cloud'da kaydettiğimiz `users/ABC12345/saves/...` verilerine aynen erişmeye devam eder. Sıfırdan başlamamış olur!
+1. UI, sağlayıcıdan dönen token'ı sisteme verir:
+   `await AuthenticationManager.Instance.LinkGoogleAccountAsync(idToken, accessToken);`
+2. Firebase, mevcut Guest hesabını alıp sosyal kimlikle birleştirir; ilk kez sosyal hesap bağlandığında `AuthenticationManager.TryGrantAccountLinkReward(...)` tek seferlik **+50 Elmas** verir.
+3. **Önemli Kısım:** Oyuncunun Firebase `UID`'si değişmediği için daha önce Cloud'da kaydettiğimiz `users/<UID>/saves/...` verilerine aynen erişmeye devam eder. Sıfırdan başlamamış olur!
 
 ---
 
@@ -81,3 +81,13 @@ Bir gün oyuncu "Oyunumu silersem her şeyim gider, Google hesabıma bağlayayı
 - Hata çıktıysa: Sistem Console'a kırmızılarla değil, anlamlı ve uygulamanın çökmesini önleyen sarı `Warning`'lerle hatayı yazar ve lokal/cihaz verisine geri döner (Offline Fallback).
 
 İki sistem, tek bir sarmalayıcı (Decorator) olan `CloudSyncStorage` üzerinden birbirine muazzam bir esneklikle bağlıdır!
+
+---
+
+## 🎯 ADIM 6: İlk Açılış Mikro-Öğretici ve Görsel Sunum (Adım 10 & 10A)
+
+Seviye 1–2 için eklenen mikro-öğretici (`MicroTutorialController`) ve görsel sunum (`TutorialPointerPresenter`) mevcut kayıt sistemiyle doğrudan entegredir:
+
+1. **Kurulum:** `Tools -> Setup Micro-Tutorial & Merge Preview In Trail Scene` menüsü `Assets/Prefabs/UI/Tutorial/MicroTutorialOverlay.prefab` ve `TutorialPointerPresenter` bileşenini `Trail.unity` sahnesindeki `MicroTutorialSystem` nesnesine bağlar.
+2. **İlerleme ve Kalıcılık:** Oyuncunun tamamladığı adım `PlayerData.TutorialStep` ve tamamlanma durumu `PlayerData.TutorialCompleted` (+ `PlayerPrefs` fallback) içinde saklanır; `Atla (Skip)` seçildiğinde öğretici kalıcı olarak kapanır ve savaş sayacı/düşman spawn'ı serbest kalır.
+3. **Sıfırlama (Test İçin):** Editörde `Tools -> Reset Tutorial & Local Saves (Fresh Test)` komutu yerel kayıtları ve öğretici durumunu sıfırlar. (Ayrıntı: [`Assets/Scripts/UI/Tutorial/README.md`](UI/Tutorial/README.md))

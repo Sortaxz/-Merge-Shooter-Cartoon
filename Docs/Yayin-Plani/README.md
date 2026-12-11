@@ -1,5 +1,7 @@
 # Merge Shooter Cartoon — üretim ve yayın planı
 
+> **Birleşik Ana Plan Bağlantısı (8 Aralık 2026):** Bu klasördeki içerik, ekonomi, ticari deney ve 16 maddelik QA/yayın kapıları [`YOL_HARITASI_VE_BUYUME_PLANI.md`](../../YOL_HARITASI_VE_BUYUME_PLANI.md) tek yürütme planına bağlanmıştır (özellikle **Faz 3 Adım 14, 16–18**, **Faz 4 Adım 19**, **Faz 5 Adım 24, 26** ve **Faz 6 Adım 29–32**). Çekirdek teknik temel (`B01–B16` altyapısı, `RunGold/MetaGold`, `Trail` build sahnesi) **Faz 0–1 (Adım 1–8)** ile tamamlanmıştır; bu klasördeki yayın kabul testleri henüz **Yapılmadı**.
+
 16 Kasım 2026. Bu plan aşağıdaki çalışma belgelerinin giriş noktasıdır. **K** kaynak/veri, **S** Trail sahnesinde seri bağlantı veya o bağlantıdan izlenebilen çağrı, **O** oynanmış ve kayıt altına alınmış doğrulama. Bu teslimde O yok. Aşağıdaki ürün sayıları **varsayım**, mevcut varlık adetleri **dosya tespiti**.
 
 - [Durum ve gündelik oyun deneyimi](#durum)

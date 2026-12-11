@@ -1,6 +1,6 @@
 # Merge Shooter Cartoon — Mevcut Durum, Eksikler ve Geliştirme Planı
 
-> **AKTİF YÜRÜTME KAYNAĞI UYARISI (6 Aralık 2026):** Bu dosya teknik denetim ve tarihsel bulgu kaydıdır (`B01–B16`). **"Sıradaki aşama nedir?"** veya **"sıradaki işlemi yap"** komutlarında bu dosyadaki eski `Aşama A–D` değil, **yalnızca** [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) dosyasındaki `TEK YETKİLİ YÜRÜTME KAYNAĞI` ve `[ ]` işaretli ilk madde esas alınır. *(Şu anki sıradaki işlem: **Aşama 1 — Madde 1**)*.
+> **AKTİF YÜRÜTME KAYNAĞI UYARISI (11 Aralık 2026):** Bu dosya teknik denetim ve tarihsel bulgu kaydıdır (`B01–B16`). **"Sıradaki aşama nedir?"** veya **"sıradaki işlemi yap"** komutlarında bu dosyadaki eski `Aşama A–D` değil, **yalnızca** [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) dosyasındaki `TEK YETKİLİ YÜRÜTME KAYNAĞI` ve `[ ]` işaretli ilk madde esas alınır. *(Faz 0–1 `Adım 1–8` ve Faz 2 `Adım 9–10` tamamlandı; şu anki sıradaki işlem: **Faz 2 — Adım 11**: Görsel/İşitsel Tatmin, Ayarlar ve Prefab Eşitleme)*.
 
 **İnceleme tarihi:** 3 Kasım 2026 (Son Senkronizasyon: 6 Aralık 2026), Türkiye saati bağlamı  
 **Kapsam:** Çalışma klasöründeki mevcut kod, sahne, prefab, veri varlıkları, proje ayarları ve dokümantasyon.  
@@ -271,6 +271,8 @@ Kaynak: [DiskSaveStorage](Assets/Scripts/SaveSystem/Storage/DiskSaveStorage.cs),
 
 **Kabul ölçütü:** Düşman hedefe yaklaşmalı, saldırırken durmalı, hedef yok olunca tekrar ilerlemeli.
 
+**Güncelleme (6 Aralık 2026 — Tamamlandı, Kabul Testleri Geçti):** `EnemyCombatController.OnTargetTowerChanged`, `EnemyMovementController.OnReachedTarget` ve koridor sonu durma/saldırı/yeniden hareket etme akışı bağlandı (`Adım 1`). Test durumu: `MergeShooterAcceptanceTests` içinde ilgili `Requirement2_*` ve `Requirement_Enemy_AttacksWhenInFiringRange_*` testleri geçti.
+
 ### B08 — Aktif alan kuralı prefablarla uyuşmuyor — P1
 
 **Kanıt:** 10 kule prefabında aktif slot zorunluluğu kapalı. Düşman hedef seçiminde de kulelerin aktif savaş slotunda bulunması koşulu yok.
@@ -278,6 +280,8 @@ Kaynak: [DiskSaveStorage](Assets/Scripts/SaveSystem/Storage/DiskSaveStorage.cs),
 **Yapılacak:** Merge alanının güvenli hazırlık alanı olup olmadığı kesinleştirilmeli. Güvenli alan olacaksa iki tarafın hedefleme kuralları aynı slot türünü kullanmalı.
 
 **Kabul ölçütü:** Hazırlık alanındaki kule ne ateş etmeli ne de düşman hedefi olmalı; aktif alana taşınınca savaş başlayabilmeli.
+
+**Güncelleme (8 Aralık 2026 — Runtime Tamamlandı, Prefab YAML Eşitlemesi Açık):** `TowerCombatController.Awake()` içinde `onlyFireInActiveSlot = true` zorunlu hale getirildi ve düşmanlar yalnızca aktif slotlardaki kuleleri hedef alır/koridor ihlali uygular; ancak `Tower1..10_Prefab.prefab` YAML dosyalarında hâlâ `onlyFireInActiveSlot: 0` görünmektedir. Prefab YAML eşitlemesi `YOL_HARITASI_VE_BUYUME_PLANI.md` **Faz 2 — Adım 11** kapsamındadır.
 
 ### B09 — Mevcut spawn ayarı tam dalga senaryosu değil — P1
 
@@ -291,6 +295,8 @@ Kaynak: [DiskSaveStorage](Assets/Scripts/SaveSystem/Storage/DiskSaveStorage.cs),
 
 Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.asset), [GameplayData.cs](Assets/Scripts/Game/Data/GameplayData.cs), `CreateEnemyAtIndex`.
 
+**Güncelleme (6 Aralık 2026 — Tamamlandı):** `GameplayData.TowerCount` ve `EnemyCount` sıfır olduğunda sıfır dönecek şekilde düzeltildi; `WaveCount` ve 10 seviyelik `GameplayData_Level01..10.asset` dalga dosyaları oluşturuldu (`Adım 1`).
+
 ### B10 — Ödül ve ekonomi bağlantısı yok — P1
 
 **Kanıt:** `EnemyVisualController.FinishDeath` ödülü yalnızca logluyor. `CurrentPlayerData.Currency` artırımı bulunamadı. Upgrade maliyeti sorgulanıyor ama harcama uygulanmıyor.
@@ -299,6 +305,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 
 **Kabul ölçütü:** Bir düşman tek kez ödül vermeli; başarısız işlem para tüketmemeli; uygulama yeniden açılınca bakiye korunmalı.
 
+**Güncelleme (7 Aralık 2026 — Tamamlandı):** `EconomySettingsSO` ve `CurrencyManager` ile çift katmanlı ekonomi (`RunGold` + kalıcı `MetaGold`/`Gems`), `ActionAreaController` sıkı bakiye/harcama/upgrade/geri dönüşüm akışı ve `SaveManager` senkronizasyonu tamamlandı (`Adım 1, Adım 7, Adım 8`).
+
 ### B11 — Gerçek mermi yolu hasar aktarımını tamamlamıyor — P1, koşullu
 
 **Kanıt:** `SpawnProjectile` hasar ve isabet parametrelerini alıyor ancak mermiye aktarmıyor; yalnızca nesne ve hız oluşturuyor. Projeye ait ayrı çarpışma/hasar mermi kontrolcüsü bulunamadı. Örnek TowerData_01'de projectile prefab boş olduğundan doğrudan hasar yolu kullanılıyor.
@@ -306,6 +314,8 @@ Kaynak: [GameplayData.asset](Assets/Resources/ScriptableObjects/GameplayData.ass
 **Yapılacak:** Gerçek mermi isteniyorsa hedef, hasar, isabet, çarpışma ve yaşam süresi sözleşmesi oluşturmak. Yalnızca görsel mermi akışı isteniyorsa doğrudan hasar davranışını açıkça belgelemek.
 
 **Kabul ölçütü:** Mermi prefabı atandığında vuruş başına tek hasar uygulanmalı ve kaçan mermi temizlenmeli.
+
+**Güncelleme (6 Aralık 2026 — Tamamlandı, Kabul Testleri Geçti):** `Projectile.cs` havuzlama (`OnReturnToPool`), UI koridor çarpışma (`anchoredPosition` delta), hasar/knockback/stun/slow/alan hasarı/delme ve ömür sonu havuza iade mantığı tamamlandı (`Adım 1`). Test durumu: `Requirement3And4_Projectile_ObjectPooling_And_LifetimeReturnToPool` ve `Requirement_ProjectileMovement_*` testleri geçti.
 
 ### B12 — Factory listeleri yaşam döngüsünden kopuk — P2
 
@@ -710,3 +720,41 @@ Her çalışma oturumunun sonunda kısa bir devir notu bırak: **ne tamamlandı,
   - `B16`: `ProjectSettings.asset` içinde `Android` ve `iPhone` için `FIREBASE_ENABLED` ile `com.sortaxz.game` kimliği tanımlandı; `BuildTools.BuildAndroidTest` (`Builds/Android/MergeShooter_Test.apk`) başarıyla derlendi (158.0 sn).
 - **Doğrulanan Testler:** Unity batchmode `EditMode` üzerinde toplam **59/59 test geçti** (`MergeShooterAcceptanceTests` 47/47 + `SaveSystemResilienceTests` 12/12). **Aşama 1 (Madde 1–6) tamamen tamamlandı.**
 - **Sıradaki tek somut iş (Zorunlu Geçiş):** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Bölüm 4 — Madde 20 (`[Aşama 1.5]` Çift Katmanlı Yeni Para Sistemi)** — önerilen model: `Gemini 4 Neon (Medium)`.
+
+### 13.15 Oturum Devir Notu (8 Aralık 2026 — Planların Birleştirilmesi & Son Durum Eşitlemesi)
+
+- **Tamamlanan İşler (Faz 0 & Faz 1 — Adım 1–8):**
+  - `Adım 7` (Çift Katmanlı Ekonomi: `RunGold` yenilgide sıfırlanır + kalıcı `MetaGold`/`Gems`) ve `Adım 8` (Upgrade Toast kapanması, sıkı altın kontrolü, görünür aktif slot drop doğrulaması, singleton koruması, kayıtlı oturum otomatik yönlendirme, Pause Menüsü + Tam Hesap Silme) kod tabanında tamamlandı.
+  - Projedeki tüm planlar (`PROJE_DURUM_VE_GELISTIRME_RAPORU.md`, `YENI_OZELLIKLER_TASARIM_VE_ENTEGRASYON_PLANI.md`, `Docs/Merge_Shooter_Barikat_Plani.md`, `Docs/Merge_Shooter_Oyun_Tasarimi.md`, `Docs/Yayin-Plani/*`, `Docs/GameDiscovery-2026-11-05/*`, `LEVELS_100_DESIGN_PLAN.md`) [`YOL_HARITASI_VE_BUYUME_PLANI.md`](YOL_HARITASI_VE_BUYUME_PLANI.md) altında kesintisiz **Adım 1–32** sırasıyla birleştirildi.
+- **Test Envanteri (Güncel Dosya Tespiti):** `MergeShooterAcceptanceTests.cs` içinde **54**, `SaveSystemResilienceTests.cs` içinde **13** test metodu mevcuttur (`AcceptanceTestResults.txt` 52/52 geçer sonuç kaydını içerir).
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Faz 2 — Adım 9** (`Sürtünmesiz İlk Açılış (Zero-Friction First Open)` ve hazırlık akışı kararı — önerilen model: `Gemini 4 Hydrogen (Medium)`).
+
+### 13.16 Oturum Devir Notu (11 Aralık 2026 — Faz 2 Adım 9 Tamamlandı)
+
+- **Tamamlanan (`Faz 2 — Adım 9`):**
+  - `AuthenticationManager.cs`: İlk açılışta Login duvarı olmadan otomatik Misafir oturumu (`TryRestorePreviousSessionAsync`) + ağ/Firebase yokken yerel misafir fallback (`ActivateOfflineGuestFallback`), açık çıkış/hesap silme sonrası `Auth_RequireExplicitSignIn` bayrağı ve ilk sosyal hesap bağlamada tek seferlik **+50 Elmas** ödülü (`TryGrantAccountLinkReward`) eklendi.
+  - `AuthenticationUIController.cs`: Açılışta `ExplicitSignInRequired` false ise doğrudan `GamePlay` açılır; `OpenForAccountLinking()` ile Pause üzerinden sosyal hesap bağlama modu desteklenir.
+  - `PauseMenuController.cs`: Misafir oturumlarında `OpenAccountLinkingFromPause` (Seviye 3+ vurgulu +50 Elmas) seçeneği eklendi.
+  - `GameManager.cs`: Hazırlık evresinden savaşı anında başlatan `BeginCombatNow()` (`K01`) eklendi.
+- **Doğrulanan Testler:** Unity EditMode (`unityMCP` `run_tests`) üzerinde **67/67 test geçti** (`AuthFlow_StartupRoute_ZeroFrictionGuestOnFirstOpen_AndOpensSignInAfterExplicitSignOut` ve `AuthFlow_AccountLinkReward_GrantsOneTime50Gems_AndPreventsDuplicateClaim` dahil).
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Faz 2 — Adım 10** (`Etkileşimli Mikro-Öğretici (Seviye 1 & 2) ve Merge Önizleme Rehberi` — önerilen model: `Gemini 4 Hydrogen (High)`).
+
+### 13.17 Oturum Devir Notu (11 Aralık 2026 — Faz 2 Adım 10 Tamamlandı)
+
+- **Tamamlanan (`Faz 2 — Adım 10`, `NEW-FEATURE-003`):**
+  - `GameManager.cs` & `TowerMovementController.cs`: `MergePreviewInfo`, `TryGetMergePreview`, `TryFindMergeablePair`, `TryFindFirstGridTowerAndEmptyActiveSlot`, `OnTowersMerged` ve `OnDragPreviewUpdated`/`OnDragPreviewCleared` olayları eklendi.
+  - `MergePreviewController.cs`: Sürükleme sırasında üst tier + hasar artışı, Tier 10 `MAX TIER` uyarısı ve aktif koridordan çekilen kuleler için `HAT X BOŞALIR!` uyarısı bağlandı.
+  - `MicroTutorialController.cs` & `DataModels.cs`: `PlayerData.TutorialCompleted`/`TutorialStep` kalıcılığıyla Seviye 1–2 el/ok animasyonlu ve atlanabilir (`Skip`) mikro-öğretici eklendi; `SetupLevelFlowUIEditor` ile `Trail.unity` sahnesine `MicroTutorialSystem` ve `MergePreviewSystem` kaydedildi.
+- **Doğrulanan Testler:** Unity EditMode (`unityMCP` `run_tests`) üzerinde **70/70 test geçti** (`0` başarısız, `0` atlanan, `1.59 sn`).
+- **Sıradaki tek somut iş:** `YOL_HARITASI_VE_BUYUME_PLANI.md` **Faz 2 — Adım 11** (`Görsel/İşitsel Tatmin (Game Feel, SFX/VFX, Vuruş FloatingText), Ayarlar ve Prefab Eşitleme (B08, İ08)` — önerilen model: `Gemini 4 Hydrogen (Medium)`).
+
+### 13.18 Oturum Devir Notu (11 Aralık 2026 — Tutorial Asset Analizi ve Adım 10A Planı)
+
+- **Tamamlanan çalışma:** `Tutorial_Assets.zip` yerel kopyasının CRC/yol, görsel, PNG, Spine JSON/atlas ve lisans kaynağı incelemesi yapıldı. Paket mevcut tutoriala görsel sunum olarak uygun bulundu. Ayrıntılı envanter, sınıf/dosya sorumlulukları, sıralı uygulama ve QA kapıları [tutorial entegrasyon planına](Docs/Tutorial_Asset_Analizi_ve_Entegrasyon_Plani.md) kaydedildi.
+- **Teknik karar:** İlk teslim Type 2 el/ok/halka PNG parçaları + mevcut uGUI/TMP altyapısıdır; `MicroTutorialController` tek ilerleme otoritesi kalır. Tamamlanmış Adım 9–10 korunur; **10A → 11 → … → 32** sırası uygulanır.
+- **Tamamlanan (`Faz 2 — Adım 10A` — 11 Aralık 2026):**
+  - `Assets/Art/UI/Tutorial/CraftPix/`: Seçili 4 Type 2 PNG (`Hand1`, `Hand2`, `Arrow`, `Circle`) import edildi ve lisans/kaynak kaydı (`SOURCE_AND_LICENSE.md`) eklendi.
+  - `TutorialPointerPresenter.cs` & `MicroTutorialOverlay.prefab`: Ortak parmak ucu pivotlu el/ok/halka sunumu, `raycastTarget = false` / `blocksRaycasts = false` katmanı ve `SkipTutorialBtn` tıklanabilirliği kuruldu.
+  - `MicroTutorialController.cs` & `SetupLevelFlowUIEditor.cs` & `Trail.unity`: Sürükleme/pause sırasında yalnız işaretçi gizleme, fallback uyumu ve `Trail.unity` sahne bağlantısı tamamlandı; [`Assets/Scripts/UI/Tutorial/README.md`](Assets/Scripts/UI/Tutorial/README.md) oluşturuldu.
+- **Doğrulanan Testler:** Unity EditMode (`unityMCP` `run_tests`) üzerinde **71/71 test geçti** (`Step10A_TutorialVisualPresenter_NonBlocking_DragAndPauseHiding_And_Fallback` dahil).
+- **Sıradaki tek somut iş:** Ana plandaki **Faz 2 — Adım 11** (`Görsel/İşitsel Tatmin (Game Feel, SFX/VFX, Vuruş FloatingText), Ayarlar ve Prefab Eşitleme (B08, İ08)` — önerilen model: `Gemini 4 Hydrogen (Medium)`).

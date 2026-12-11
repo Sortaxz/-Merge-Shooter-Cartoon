@@ -1,5 +1,7 @@
 # Merge Shooter Cartoon Oyun Tasarımı ve Uygulama Planı
 
+> **Birleşik Ana Plan Bağlantısı (8 Aralık 2026):** Bu dokümandaki `K01–K03` ve `İ01–İ03` çekirdek kuralları (hazırlık/savaş akışı, koridor kaybı `AllLanesLost`, sürükleme sırasında ateş kesilmesi, sonuç ekranları ve yıldız kaydı) [`YOL_HARITASI_VE_BUYUME_PLANI.md`](../YOL_HARITASI_VE_BUYUME_PLANI.md) **Faz 1 — Adım 1 & Adım 5** içinde **Tamamlandı**. İsteğe bağlı hazırlık/erken başlatma UX kararı **Faz 2 — Adım 9** kapsamında netleştirilecektir.
+
 12 Kasım 2026 · Karma oyun akışı · Tasarım kararları ve Unity entegrasyonu
 
 Bu doküman kısa bir hazırlık evresini ve savaş sırasında kule taşıma ve birleştirmeyi bir araya getiren bölüm akışını tanımlar. İlk uygulama dilimi olarak mevcut Trail sahnesindeki birinci bölüm önerilir. Böylece yeni kurallar çalışan üretim, sürükleme ve savaş sistemleriyle birlikte denenebilir.

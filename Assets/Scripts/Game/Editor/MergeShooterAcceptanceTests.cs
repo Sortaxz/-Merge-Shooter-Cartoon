@@ -1837,7 +1837,7 @@ namespace Tests
 
                 CurrencyManager cm = cmObj.GetComponent<CurrencyManager>();
                 cm.ApplyFromPlayerData(reloaded);
-                Assert.AreEqual(1850, cm.CurrentGold, "Gold bakiyesi PlayerData'dan geri kurulmalı.");
+                Assert.AreEqual(1850, cm.CurrentMetaGold, "MetaGold bakiyesi PlayerData'dan geri kurulmalı.");
                 Assert.AreEqual(120, cm.CurrentGems, "Gems bakiyesi PlayerData'dan geri kurulmalı.");
             }
             finally
@@ -2203,6 +2203,7 @@ namespace Tests
             }
             finally
             {
+                area.UnsubscribeEvents();
                 Tower.DeselectAll();
                 Object.DestroyImmediate(areaObj);
                 Object.DestroyImmediate(cmObj);
@@ -2251,12 +2252,14 @@ namespace Tests
         }
 
         [Test]
-        public void AuthFlow_StartupRoute_OpensSignInWhenUnauthenticated_SkipsWhenPreviouslySignedIn()
+        public void AuthFlow_StartupRoute_ZeroFrictionGuestOnFirstOpen_AndOpensSignInAfterExplicitSignOut()
         {
             var prevAuth = Authentication.Managers.AuthenticationManager.Instance;
             var prevUiMgr = UIManager.Instance;
             int prevHasSignedIn = PlayerPrefs.GetInt(Authentication.Managers.AuthenticationManager.HasSignedInPrefKey, 0);
             int prevProvider = PlayerPrefs.GetInt(Authentication.Managers.AuthenticationManager.LastAuthProviderPrefKey, 0);
+            int prevExplicitRequired = PlayerPrefs.GetInt(Authentication.Managers.AuthenticationManager.ExplicitSignInRequiredPrefKey, 0);
+            string prevLocalGuestId = PlayerPrefs.GetString(Authentication.Managers.AuthenticationManager.LocalGuestIdPrefKey, string.Empty);
 
             var uiMgrObj = new GameObject("UIManager_AuthRoute", typeof(UIManager));
             var uiMgr = uiMgrObj.GetComponent<UIManager>();
@@ -2289,42 +2292,45 @@ namespace Tests
 
                 uiCtrl.PostLoginPrepareOverride = () => System.Threading.Tasks.Task.CompletedTask;
 
-                // 1. Önceden giriş yapılmamış -> SignIn açılmalı, GamePlay kapalı kalmalı
+                // 1. Temiz ilk açılış (oturum yok, çıkış yapılmamış) -> Login duvarı olmadan otomatik Misafir ile GamePlay açılmalı
                 Authentication.Managers.AuthenticationManager.ClearSavedSession();
+                Authentication.Managers.AuthenticationManager.SetExplicitSignInRequired(false);
                 var t1 = uiCtrl.InitializeStartupRouteAsync();
-                bool firstLaunchAutoSignedIn = System.Threading.Tasks.Task.Run(async () => await t1).GetAwaiter().GetResult();
+                bool firstLaunchAutoEntered = System.Threading.Tasks.Task.Run(async () => await t1).GetAwaiter().GetResult();
 
-                Assert.IsFalse(firstLaunchAutoSignedIn, "İlk açılışta otomatik giriş olmamalıdır.");
-                Assert.IsTrue(signInObj.activeSelf, "Giriş yapılmadıysa Sign-In ekranı açılmalıdır.");
-                Assert.IsFalse(gamePlayObj.activeSelf, "Giriş yapılmadıysa GamePlay kapalı olmalıdır.");
+                Assert.IsTrue(firstLaunchAutoEntered, "İlk açılışta sürtünmesiz otomatik Misafir girişi yapılmalıdır.");
+                Assert.IsFalse(signInObj.activeSelf, "İlk açılışta Sign-In duvarı gösterilmemelidir.");
+                Assert.IsTrue(gamePlayObj.activeSelf, "İlk açılışta doğrudan GamePlay açılmalıdır.");
 
-                // 2. Oyuncu giriş yapar -> oturum kaydedilir ve GamePlay açılır
+                // 2. Ağ / Firebase başarısız olsa bile (offline) temiz açılış -> Yerel misafir fallback ile GamePlay açılmalı
+                var offlineFailSvc = new MockAsyncAuthService();
+                offlineFailSvc.InitGate.SetResult(false);
+                authMgr.SetAuthenticationService(offlineFailSvc);
+                Authentication.Managers.AuthenticationManager.ClearSavedSession();
+                Authentication.Managers.AuthenticationManager.SetExplicitSignInRequired(false);
+
+                var tOffline = uiCtrl.InitializeStartupRouteAsync();
+                bool offlineEntered = System.Threading.Tasks.Task.Run(async () => await tOffline).GetAwaiter().GetResult();
+                Assert.IsTrue(offlineEntered, "Ağ yokken bile ilk açılışta yerel misafir oturumuyla oyuna girilmelidir.");
+                Assert.IsTrue(authMgr.IsOfflineGuestSession, "Çevrimdışı durumda yerel misafir bayrağı aktif olmalıdır.");
+                Assert.IsTrue(gamePlayObj.activeSelf);
+
+                // 3. Açıkça SignOut sonrası açılış -> SignIn ekranı açılmalı, GamePlay kapalı kalmalı
+                authMgr.SetAuthenticationService(mockSvc);
+                authMgr.SignOut();
+                Assert.IsTrue(Authentication.Managers.AuthenticationManager.IsExplicitSignInRequired());
+                var t3 = uiCtrl.InitializeStartupRouteAsync();
+                bool afterSignOutAuto = System.Threading.Tasks.Task.Run(async () => await t3).GetAwaiter().GetResult();
+                Assert.IsFalse(afterSignOutAuto, "Açık çıkış sonrası otomatik giriş yapılmamalıdır.");
+                Assert.IsTrue(signInObj.activeSelf, "Çıkış yapıldıktan sonraki açılışta Sign-In ekranı açılmalıdır.");
+                Assert.IsFalse(gamePlayObj.activeSelf);
+
+                // 4. Kullanıcı SignIn'den tekrar giriş yapar -> ExplicitSignInRequired temizlenir ve sonraki açılışta doğrudan GamePlay açılır
                 var tLogin = uiCtrl.ProcessSignInFlowAsync(() => authMgr.SignInAsGuestAsync());
                 bool loginOk = System.Threading.Tasks.Task.Run(async () => await tLogin).GetAwaiter().GetResult();
                 Assert.IsTrue(loginOk);
-                Assert.IsTrue(Authentication.Managers.AuthenticationManager.HasSavedSignInSession());
-                Assert.IsFalse(signInObj.activeSelf);
+                Assert.IsFalse(Authentication.Managers.AuthenticationManager.IsExplicitSignInRequired());
                 Assert.IsTrue(gamePlayObj.activeSelf);
-
-                // 3. Sonraki açılış simülasyonu (yeni servis örneği, kayıtlı oturum var) -> SignIn açılmadan GamePlay açılmalı
-                var mockSvc2 = new MockAsyncAuthService();
-                mockSvc2.InitGate.SetResult(true);
-                authMgr.SetAuthenticationService(mockSvc2);
-
-                var t2 = uiCtrl.InitializeStartupRouteAsync();
-                bool secondLaunchAutoSignedIn = System.Threading.Tasks.Task.Run(async () => await t2).GetAwaiter().GetResult();
-
-                Assert.IsTrue(secondLaunchAutoSignedIn, "Önceden giriş yapılmışsa otomatik giriş yapılmalıdır.");
-                Assert.IsFalse(signInObj.activeSelf, "Önceden giriş yapılmışsa Sign-In ekranı açılmamalıdır.");
-                Assert.IsTrue(gamePlayObj.activeSelf, "Önceden giriş yapılmışsa doğrudan GamePlay açılmalıdır.");
-
-                // 4. SignOut sonrası tekrar açılışta SignIn açılmalı
-                authMgr.SignOut();
-                Assert.IsFalse(Authentication.Managers.AuthenticationManager.HasSavedSignInSession());
-                var t3 = uiCtrl.InitializeStartupRouteAsync();
-                bool afterSignOutAuto = System.Threading.Tasks.Task.Run(async () => await t3).GetAwaiter().GetResult();
-                Assert.IsFalse(afterSignOutAuto);
-                Assert.IsTrue(signInObj.activeSelf, "Çıkış yapıldıktan sonraki açılışta Sign-In ekranı açılmalıdır.");
             }
             finally
             {
@@ -2335,6 +2341,9 @@ namespace Tests
                 Object.DestroyImmediate(gamePlayObj);
                 Authentication.Managers.AuthenticationManager.Instance = prevAuth;
                 typeof(UIManager).GetProperty("Instance").SetValue(null, prevUiMgr);
+                Authentication.Managers.AuthenticationManager.SetExplicitSignInRequired(prevExplicitRequired == 1);
+                if (string.IsNullOrEmpty(prevLocalGuestId)) PlayerPrefs.DeleteKey(Authentication.Managers.AuthenticationManager.LocalGuestIdPrefKey);
+                else PlayerPrefs.SetString(Authentication.Managers.AuthenticationManager.LocalGuestIdPrefKey, prevLocalGuestId);
                 if (prevHasSignedIn == 1)
                 {
                     PlayerPrefs.SetInt(Authentication.Managers.AuthenticationManager.HasSignedInPrefKey, 1);
@@ -2344,6 +2353,46 @@ namespace Tests
                 {
                     Authentication.Managers.AuthenticationManager.ClearSavedSession();
                 }
+            }
+        }
+
+        [Test]
+        public void AuthFlow_AccountLinkReward_GrantsOneTime50Gems_AndPreventsDuplicateClaim()
+        {
+            var prevCurrencyMgr = CurrencyManager.Instance;
+            int prevClaimed = PlayerPrefs.GetInt(Authentication.Managers.AuthenticationManager.AccountLinkRewardClaimedPrefKey, 0);
+            int prevGems = PlayerPrefs.GetInt("Player_Gems", 10);
+
+            var cmObj = new GameObject("CurrencyManager_LinkRewardTest", typeof(CurrencyManager));
+            var cm = cmObj.GetComponent<CurrencyManager>();
+
+            try
+            {
+                CurrencyManager.Instance = cm;
+                PlayerPrefs.DeleteKey(Authentication.Managers.AuthenticationManager.AccountLinkRewardClaimedPrefKey);
+                int startGems = cm.CurrentGems;
+
+                // Misafir sağlayıcı ödül almamalı
+                bool anonGranted = Authentication.Managers.AuthenticationManager.TryGrantAccountLinkReward(Authentication.Models.AuthenticationProvider.Anonymous);
+                Assert.IsFalse(anonGranted);
+                Assert.AreEqual(startGems, cm.CurrentGems);
+
+                // İlk sosyal hesap bağlamada +50 Elmas verilmeli
+                bool firstGranted = Authentication.Managers.AuthenticationManager.TryGrantAccountLinkReward(Authentication.Models.AuthenticationProvider.Google);
+                Assert.IsTrue(firstGranted);
+                Assert.AreEqual(startGems + 50, cm.CurrentGems);
+
+                // İkinci bağlama denemesinde tekrar ödül verilmemeli
+                bool secondGranted = Authentication.Managers.AuthenticationManager.TryGrantAccountLinkReward(Authentication.Models.AuthenticationProvider.Apple);
+                Assert.IsFalse(secondGranted);
+                Assert.AreEqual(startGems + 50, cm.CurrentGems);
+            }
+            finally
+            {
+                Object.DestroyImmediate(cmObj);
+                CurrencyManager.Instance = prevCurrencyMgr;
+                PlayerPrefs.SetInt(Authentication.Managers.AuthenticationManager.AccountLinkRewardClaimedPrefKey, prevClaimed);
+                PlayerPrefs.SetInt("Player_Gems", prevGems);
             }
         }
 
@@ -2451,6 +2500,354 @@ namespace Tests
                 }
             }
         }
+        [Test]
+        public void Madde20_DualLayerCurrency_RunGoldResetsOnDefeat_WhileMetaGoldAndGemsPersist()
+        {
+            int prevGold = PlayerPrefs.GetInt("Player_Gold", 0);
+            int prevGems = PlayerPrefs.GetInt("Player_Gems", 0);
+            GameObject cmObj = new GameObject("CurrencyManager_Madde20_Defeat");
+            CurrencyManager prevCm = CurrencyManager.Instance;
+
+            try
+            {
+                CurrencyManager cm = cmObj.AddComponent<CurrencyManager>();
+                CurrencyManager.Instance = cm;
+
+                var data = new SaveSystem.Models.PlayerData
+                {
+                    Revision = 1,
+                    Currency = 500,
+                    Gems = 20
+                };
+                cm.ApplyFromPlayerData(data);
+                cm.StartLevelRunGold(250);
+
+                Assert.AreEqual(250, cm.CurrentRunGold);
+                Assert.AreEqual(250, cm.CurrentGold);
+                Assert.AreEqual(500, cm.CurrentMetaGold);
+                Assert.AreEqual(20, cm.CurrentGems);
+
+                // Bölüm içi harcama ve kazanç yalnızca RunGold'u değiştirmeli
+                Assert.IsTrue(cm.SpendGold(50));
+                cm.AddGold(100);
+                Assert.AreEqual(300, cm.CurrentRunGold);
+                Assert.AreEqual(500, cm.CurrentMetaGold, "Bölüm içi harcama/kazanç kalıcı MetaGold'u değiştirmemeli.");
+
+                // Yenilgide RunGold sıfırlanmalı, MetaGold ve Gems korunmalı
+                _gameManager.TriggerDefeat(DefeatReason.AllLanesLost);
+                Assert.AreEqual(0, cm.CurrentRunGold, "Yenilgide RunGold sıfırlanmalı.");
+                Assert.AreEqual(500, cm.CurrentMetaGold, "Yenilgide kalıcı MetaGold korunmalı.");
+                Assert.AreEqual(20, cm.CurrentGems, "Yenilgide kalıcı Gems korunmalı.");
+            }
+            finally
+            {
+                Object.DestroyImmediate(cmObj);
+                CurrencyManager.Instance = prevCm;
+                PlayerPrefs.SetInt("Player_Gold", prevGold);
+                PlayerPrefs.SetInt("Player_Gems", prevGems);
+            }
+        }
+
+        [Test]
+        public void Madde20_DualLayerCurrency_VictoryConvertsRemainingRunGoldToMetaGold()
+        {
+            int prevGold = PlayerPrefs.GetInt("Player_Gold", 0);
+            int prevGems = PlayerPrefs.GetInt("Player_Gems", 0);
+            GameObject cmObj = new GameObject("CurrencyManager_Madde20_Victory");
+            GameObject vpObj = new GameObject("VictoryPopup_Madde20_Victory", typeof(RectTransform), typeof(VictoryPopupController));
+            vpObj.transform.SetParent(_mockCanvasObj.transform, false);
+            VictoryPopupController vp = vpObj.GetComponent<VictoryPopupController>();
+            CurrencyManager prevCm = CurrencyManager.Instance;
+            LevelPerformanceResult capturedResult = null;
+            System.Action<LevelPerformanceResult> handler = res => capturedResult = res;
+
+            try
+            {
+                CurrencyManager cm = cmObj.AddComponent<CurrencyManager>();
+                CurrencyManager.Instance = cm;
+                _gameManager.SetPopupReferences(null, vp);
+                GameManager.OnLevelPerformanceCalculated += handler;
+
+                var data = new SaveSystem.Models.PlayerData
+                {
+                    Revision = 1,
+                    Currency = 300,
+                    Gems = 10
+                };
+                cm.ApplyFromPlayerData(data);
+                cm.StartLevelRunGold(200);
+
+                EconomySettingsSO settings = cm.EconomySettings;
+                int expectedConversion = settings != null
+                    ? settings.CalculateVictoryMetaConversion(200)
+                    : Mathf.FloorToInt(200 * 0.25f);
+
+                _gameManager.TriggerVictory();
+
+                Assert.IsNotNull(capturedResult, "Zaferde LevelPerformanceResult hesaplanmalı.");
+                Assert.AreEqual(expectedConversion, capturedResult.ConvertedRunGoldMetaBonus, "Artan RunGold dönüşüm bonusu doğru hesaplanmalı.");
+                Assert.AreEqual(300 + expectedConversion + capturedResult.TotalGoldReward, cm.CurrentMetaGold, "Zaferde ödül + RunGold dönüşümü kalıcı MetaGold'a eklenmeli.");
+            }
+            finally
+            {
+                GameManager.OnLevelPerformanceCalculated -= handler;
+                if (vp != null) vp.StopAllCoroutines();
+                if (_gameManager != null) _gameManager.SetPopupReferences(null, null);
+                if (vpObj != null) Object.DestroyImmediate(vpObj);
+                Object.DestroyImmediate(cmObj);
+                CurrencyManager.Instance = prevCm;
+                Time.timeScale = 1f;
+                PlayerPrefs.SetInt("Player_Gold", prevGold);
+                PlayerPrefs.SetInt("Player_Gems", prevGems);
+            }
+        }
+
+        #region Faz 2 Adım 10 (Etkileşimli Mikro-Öğretici & Merge Önizleme)
+        [Test]
+        public void Step10_MergePreview_ValidMerge_MaxTier_And_VacatedActiveLane_CalculatesCorrectly()
+        {
+            var previewObj = new GameObject("MergePreviewCtrl_Test", typeof(RectTransform), typeof(MergePreviewController));
+            previewObj.transform.SetParent(_mockCanvasObj.transform, false);
+            var previewCtrl = previewObj.GetComponent<MergePreviewController>();
+
+            try
+            {
+                TowerDataSO t1Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_01");
+                TowerDataSO t10Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_10");
+                GameObject t1Prefab = Resources.Load<GameObject>("Prefabs/Towers/Tower1_Prefab");
+                GameObject t10Prefab = Resources.Load<GameObject>("Prefabs/Towers/Tower10_Prefab");
+
+                Assert.IsNotNull(t1Data);
+                Assert.IsNotNull(t1Prefab);
+
+                Tower activeSource = _gameManager.GameFactory.CreateTower(t1Prefab, t1Data, _activeSlots[0]);
+                activeSource.MovementController.SetCurrentSlot(_activeSlots[0], animate: false, snapImmediate: true);
+
+                Tower gridTarget = _gameManager.GameFactory.CreateTower(t1Prefab, t1Data, _gridSlots[0]);
+                gridTarget.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+
+                // 1. Geçerli Merge + Aktif Koridor Boşalma Uyarısı
+                bool ok = _gameManager.TryGetMergePreview(activeSource, gridTarget, _activeSlots[0], out GameManager.MergePreviewInfo info);
+                Assert.IsTrue(ok);
+                Assert.IsTrue(info.IsValid, "Aynı Tier-1 kuleler için merge önizlemesi geçerli olmalıdır.");
+                Assert.AreEqual(2, info.NextTier);
+                Assert.Greater(info.NextDamage, 0f);
+                Assert.IsTrue(info.WillVacateActiveLane, "Aktif slottan sürüklenen kulede koridor boşalma uyarısı true olmalıdır.");
+                Assert.AreEqual(0, info.VacatedLaneIndex);
+
+                previewCtrl.HandleDragPreviewUpdated(activeSource, _activeSlots[0], _gridSlots[0], info);
+                Assert.IsTrue(previewCtrl.IsMergeBadgeVisible);
+                Assert.IsTrue(previewCtrl.CurrentMergeBadgeText.Contains("T2"));
+                Assert.IsTrue(previewCtrl.IsVacatedWarningVisible);
+                Assert.IsTrue(previewCtrl.CurrentVacatedWarningText.Contains("HAT 1"));
+
+                // 2. Max Tier (10 + 10) engeli önizlemesi
+                if (t10Data != null && t10Prefab != null)
+                {
+                    Tower maxA = _gameManager.GameFactory.CreateTower(t10Prefab, t10Data, _gridSlots[1]);
+                    Tower maxB = _gameManager.GameFactory.CreateTower(t10Prefab, t10Data, _gridSlots[2]);
+                    bool maxOk = _gameManager.TryGetMergePreview(maxA, maxB, _gridSlots[1], out GameManager.MergePreviewInfo maxInfo);
+                    Assert.IsTrue(maxOk);
+                    Assert.IsFalse(maxInfo.IsValid);
+                    Assert.IsTrue(maxInfo.IsMaxTierBlocked);
+
+                    previewCtrl.HandleDragPreviewUpdated(maxA, _gridSlots[1], _gridSlots[2], maxInfo);
+                    Assert.IsTrue(previewCtrl.IsMergeBadgeVisible);
+                    Assert.IsTrue(previewCtrl.CurrentMergeBadgeText.Contains("MAX TIER"));
+                }
+
+                // 3. Önizleme temizleme
+                previewCtrl.HideAll();
+                Assert.IsFalse(previewCtrl.IsMergeBadgeVisible);
+                Assert.IsFalse(previewCtrl.IsVacatedWarningVisible);
+            }
+            finally
+            {
+                if (previewObj != null) Object.DestroyImmediate(previewObj);
+            }
+        }
+
+        [Test]
+        public void Step10_MicroTutorial_Level1And2_GuidesDragAndMerge_And_SkipPersists()
+        {
+            int prevCompleted = PlayerPrefs.GetInt(MicroTutorialController.TutorialCompletedPrefKey, 0);
+            int prevStep = PlayerPrefs.GetInt(MicroTutorialController.TutorialStepPrefKey, 0);
+            CurrencyManager prevCm = CurrencyManager.Instance;
+            MicroTutorialController prevTut = MicroTutorialController.Instance;
+
+            var tutObj = new GameObject("MicroTutorialCtrl_Test", typeof(RectTransform), typeof(MicroTutorialController));
+            tutObj.transform.SetParent(_mockCanvasObj.transform, false);
+            var tutCtrl = tutObj.GetComponent<MicroTutorialController>();
+            MicroTutorialController.Instance = tutCtrl;
+
+            var cmObj = new GameObject("CurrencyMgr_TutTest", typeof(CurrencyManager));
+            var cm = cmObj.GetComponent<CurrencyManager>();
+
+            try
+            {
+                CurrencyManager.Instance = cm;
+                cm.StartLevelRunGold(0);
+                MicroTutorialController.ResetTutorialProgressForTesting();
+
+                TowerDataSO t1Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_01");
+                GameObject t1Prefab = Resources.Load<GameObject>("Prefabs/Towers/Tower1_Prefab");
+                Assert.IsNotNull(t1Data);
+                Assert.IsNotNull(t1Prefab);
+
+                // 1. Seviye 1: Grid'de iki Tier-1 kule var, aktif slot boş -> ÖNCE mutlaka Adım 1 (DragToActiveSlot)
+                _gameManager.CurrentLevelNumber = 1;
+                Tower t1 = _gameManager.GameFactory.CreateTower(t1Prefab, t1Data, _gridSlots[0]);
+                t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+                Tower t1Pair = _gameManager.GameFactory.CreateTower(t1Prefab, t1Data, _gridSlots[3]);
+                t1Pair.MovementController.SetCurrentSlot(_gridSlots[3], animate: false, snapImmediate: true);
+
+                tutCtrl.EvaluateTutorialState();
+                Assert.IsTrue(tutCtrl.IsTutorialActive);
+                Assert.AreEqual(MicroTutorialStep.DragToActiveSlot, tutCtrl.CurrentStep, "Tahtada merge çifti olsa bile aktif slot boşsa önce Adım 1 (Sürükle) başlamalıdır.");
+                Assert.IsTrue(MicroTutorialController.IsTutorialBlockingCombat, "Öğretici aktifken düşman üretimi ve savaş sayacı bekletilmelidir.");
+
+                // 2. Kule aktif slota taşınır (RunGold=0 olduğundan Adım 2 atlanır ve Adım 3 Merge'e geçer)
+                t1.MovementController.SetCurrentSlot(_activeSlots[0], animate: false, snapImmediate: true);
+                _gameManager.NotifyBoardSlotsChanged();
+                Assert.AreEqual(MicroTutorialStep.MergeMatchingTowers, tutCtrl.CurrentStep);
+
+                // 3. Gerçek Merge sonrası öğretici tamamlanır ve savaş engelini kaldırır
+                Tower merged = _gameManager.MergeTowers(t1Pair, t1);
+                Assert.IsNotNull(merged);
+                Assert.AreEqual(MicroTutorialStep.Completed, tutCtrl.CurrentStep);
+                Assert.IsTrue(MicroTutorialController.IsTutorialCompleted());
+                Assert.IsFalse(tutCtrl.IsTutorialActive);
+                Assert.IsFalse(MicroTutorialController.IsTutorialBlockingCombat, "Öğretici tamamlandığında düşmanlar ve süre serbest kalmalıdır.");
+
+                // 4. SkipTutorial savaş akışını (Time.timeScale) durdurmamalı, düşman kilidini açmalı ve Seviye 1'de tekrar açılmamalı
+                _gameManager.GameFactory.RemoveTower(merged);
+                Object.DestroyImmediate(merged.gameObject);
+                MicroTutorialController.ResetTutorialProgressForTesting();
+                _gameManager.CurrentLevelNumber = 1;
+                Tower t3 = _gameManager.GameFactory.CreateTower(t1Prefab, t1Data, _gridSlots[2]);
+                t3.MovementController.SetCurrentSlot(_gridSlots[2], animate: false, snapImmediate: true);
+                tutCtrl.EvaluateTutorialState();
+                Assert.IsTrue(tutCtrl.IsTutorialActive);
+                Assert.IsTrue(MicroTutorialController.IsTutorialBlockingCombat);
+
+                tutCtrl.SkipTutorial();
+                Assert.IsFalse(tutCtrl.IsTutorialActive);
+                Assert.IsFalse(MicroTutorialController.IsTutorialBlockingCombat);
+                Assert.IsTrue(MicroTutorialController.IsTutorialCompleted());
+                Assert.AreEqual(1f, Time.timeScale, 0.001f);
+            }
+            finally
+            {
+                if (tutObj != null) Object.DestroyImmediate(tutObj);
+                if (cmObj != null) Object.DestroyImmediate(cmObj);
+                MicroTutorialController.Instance = prevTut;
+                CurrencyManager.Instance = prevCm;
+                PlayerPrefs.SetInt(MicroTutorialController.TutorialCompletedPrefKey, prevCompleted);
+                PlayerPrefs.SetInt(MicroTutorialController.TutorialStepPrefKey, prevStep);
+                PlayerPrefs.Save();
+            }
+        }
+
+        [Test]
+        public void Step10A_TutorialVisualPresenter_NonBlocking_DragAndPauseHiding_And_Fallback()
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/UI/Tutorial/MicroTutorialOverlay.prefab");
+            Assert.IsNotNull(prefab, "MicroTutorialOverlay.prefab oluşturulmuş olmalıdır.");
+
+            var prevTut = MicroTutorialController.Instance;
+            int prevCompleted = PlayerPrefs.GetInt(MicroTutorialController.TutorialCompletedPrefKey, 0);
+            int prevStep = PlayerPrefs.GetInt(MicroTutorialController.TutorialStepPrefKey, 0);
+
+            GameObject canvasObj = null;
+            GameObject tutObj = null;
+            try
+            {
+                MicroTutorialController.ResetTutorialProgressForTesting();
+                canvasObj = new GameObject("TestTutorialCanvas", typeof(RectTransform), typeof(Canvas));
+                tutObj = new GameObject("TestMicroTutorial", typeof(RectTransform));
+                tutObj.transform.SetParent(canvasObj.transform, false);
+                var tutCtrl = tutObj.AddComponent<MicroTutorialController>();
+                tutCtrl.SetOverlayPrefab(prefab);
+
+                GameObject overlayInst = Object.Instantiate(prefab, tutObj.transform, false);
+                var presenter = overlayInst.GetComponentInChildren<UI.Tutorial.TutorialPointerPresenter>(true);
+                Assert.IsNotNull(presenter, "Overlay prefab içinde TutorialPointerPresenter bulunmalıdır.");
+                Assert.IsTrue(presenter.HasValidVisuals, "CraftPix Type 2 sprite referansları prefab üzerinde bağlı olmalıdır.");
+
+                // Dekoratif el/ok/halka raycast engellememeli, Skip butonu tıklanabilir kalmalı
+                var pointerCg = presenter.GetComponent<CanvasGroup>();
+                Assert.IsNotNull(pointerCg);
+                Assert.IsFalse(pointerCg.blocksRaycasts, "Pointer katmanı sürükleme/tıklama raycast'lerini engellememelidir.");
+
+                foreach (var img in presenter.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                {
+                    Assert.IsFalse(img.raycastTarget, $"İşaretçi görseli raycastTarget=false olmalıdır: {img.name}");
+                    Assert.IsTrue(img.preserveAspect, $"İşaretçi görseli preserveAspect=true olmalıdır: {img.name}");
+                }
+
+                var skipBtn = overlayInst.transform.Find("PromptBanner/SkipTutorialBtn")?.GetComponent<UnityEngine.UI.Button>();
+                var promptTmp = overlayInst.transform.Find("PromptBanner/PromptText")?.GetComponent<TMPro.TextMeshProUGUI>();
+                Assert.IsNotNull(skipBtn, "SkipTutorialBtn prefabda bulunmalıdır.");
+                Assert.IsTrue(skipBtn.interactable, "SkipTutorialBtn tıklanabilir olmalıdır.");
+                Assert.IsNotNull(promptTmp, "PromptText prefabda bulunmalıdır.");
+
+                tutCtrl.SetReferences(overlayInst, null, promptTmp, skipBtn);
+                tutCtrl.SetPointerPresenter(presenter);
+                MicroTutorialController.Instance = tutCtrl;
+
+                _gameManager.CurrentLevelNumber = 1;
+                TowerDataSO t1Data = Resources.Load<TowerDataSO>("ScriptableObjects/Towers/TowerData_01");
+                GameObject t1Prefab = Resources.Load<GameObject>("Prefabs/Towers/Tower1_Prefab");
+                Tower t1 = _gameManager.GameFactory.CreateTower(t1Prefab, t1Data, _gridSlots[0]);
+                t1.MovementController.SetCurrentSlot(_gridSlots[0], animate: false, snapImmediate: true);
+
+                tutCtrl.EvaluateTutorialState();
+                Assert.AreEqual(MicroTutorialStep.DragToActiveSlot, tutCtrl.CurrentStep);
+                Assert.IsTrue(tutCtrl.IsTutorialActive);
+                Assert.IsTrue(MicroTutorialController.IsTutorialBlockingCombat);
+                Assert.IsTrue(presenter.IsPointerVisiblyShown, "Adım 1 aktifken presenter görünür olmalıdır.");
+
+                // Gerçek sürüklemede yalnız pointer gizlenir; tutorial savaş engeli korunur
+                var handNormalTr = presenter.transform.Find("HandTipPivot/HandNormal");
+                var handPressedTr = presenter.transform.Find("HandTipPivot/HandPressed");
+                Assert.IsNotNull(handNormalTr);
+                Assert.IsTrue(handNormalTr.gameObject.activeSelf, "Tam el görseli (HandNormal) aktif kalmalıdır.");
+                if (handPressedTr != null)
+                {
+                    Assert.IsFalse(handPressedTr.gameObject.activeSelf, "Kısmi parmak katmanı (HandPressed) tek başına gösterilmemelidir.");
+                }
+
+                presenter.SetDragHidden(true);
+                Assert.IsFalse(presenter.IsPointerVisiblyShown, "Sürükleme sırasında işaretçi gizlenmelidir.");
+                Assert.IsTrue(tutCtrl.IsTutorialActive, "Pointer gizlense de tutorial aktif kalmalıdır.");
+                Assert.IsTrue(MicroTutorialController.IsTutorialBlockingCombat, "Pointer gizlenmesi savaş engelini kaldırmamalıdır.");
+                presenter.SetDragHidden(false);
+                Assert.IsTrue(presenter.IsPointerVisiblyShown);
+
+                // Pause sırasında pointer gizlenir; tutorial tamamlanmış sayılmaz
+                presenter.SetPaused(true);
+                Assert.IsFalse(presenter.IsPointerVisiblyShown);
+                Assert.AreNotEqual(MicroTutorialStep.Completed, tutCtrl.CurrentStep);
+                presenter.SetPaused(false);
+                Assert.IsTrue(presenter.IsPointerVisiblyShown);
+
+                // Skip sonrası presenter kapanır ve savaş engeli kalkar
+                tutCtrl.SkipTutorial();
+                Assert.IsFalse(presenter.IsPointerVisiblyShown);
+                Assert.IsFalse(tutCtrl.IsTutorialActive);
+                Assert.IsFalse(MicroTutorialController.IsTutorialBlockingCombat);
+            }
+            finally
+            {
+                if (tutObj != null) Object.DestroyImmediate(tutObj);
+                if (canvasObj != null) Object.DestroyImmediate(canvasObj);
+                MicroTutorialController.Instance = prevTut;
+                PlayerPrefs.SetInt(MicroTutorialController.TutorialCompletedPrefKey, prevCompleted);
+                PlayerPrefs.SetInt(MicroTutorialController.TutorialStepPrefKey, prevStep);
+                PlayerPrefs.Save();
+            }
+        }
+        #endregion
         #endregion
         #endregion
     }

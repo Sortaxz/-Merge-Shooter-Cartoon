@@ -158,7 +158,8 @@ namespace UI
             if (rewardSummaryText != null)
             {
                 string gemStr = result.TotalGemReward > 0 ? $", +{result.TotalGemReward} Elmas" : "";
-                rewardSummaryText.text = $"+{result.TotalGoldReward} Altın{gemStr}";
+                string conversionStr = result.ConvertedRunGoldMetaBonus > 0 ? $" (+{result.ConvertedRunGoldMetaBonus} Savaş Dönüşümü)" : "";
+                rewardSummaryText.text = $"+{result.TotalGoldReward} Meta Altın{conversionStr}{gemStr}";
             }
 
             // Yıldızları başlangıçta boş yap

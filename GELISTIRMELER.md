@@ -723,7 +723,61 @@ Bu belge, **Merge Shooter Cartoon** projesi kapsamında gerçekleştirilen tüm 
   - **19 Kabul Testinin 19'u da (19/19 - %100) başarıyla geçti!**
   - Hem Unity Test Runner penceresinde hem de `Tools -> Run Merge Shooter Acceptance Tests` menüsünde sıfır hata ile tüm testler yeşile döndü.
 
+### 🛠️ [GELİŞTİRME]: Sürtünmesiz İlk Açılış (Zero-Friction First Open) ve Ödüllü Hesap Bağlama (Faz 2 — Adım 9)
+* **Tarih & Saat:** 2026-12-11 01:15:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/Authentication/Managers/AuthenticationManager.cs`](Assets/Scripts/Authentication/Managers/AuthenticationManager.cs)
+  * [`Assets/Scripts/Authentication/UI/AuthenticationUIController.cs`](Assets/Scripts/Authentication/UI/AuthenticationUIController.cs)
+  * [`Assets/Scripts/UI/PauseMenuController.cs`](Assets/Scripts/UI/PauseMenuController.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+* **Açıklama / İhtiyaç:** İlk açılışta oyuncunun Login duvarında takılmadan doğrudan Misafir oturumuyla oyuna girmesi, çevrimdışı durumda yerel misafir fallback'i ile devam edebilmesi, yalnızca açıkça çıkış veya hesap silme sonrası `SignIn` ekranının açılması ve sosyal hesap bağlamada tek seferlik +50 Elmas ödülü sunulması.
+* **Uygulanan Çözüm / Yenilik:**
+  1. `AuthenticationManager.TryRestorePreviousSessionAsync` açık çıkış/hesap silme bayrağı (`Auth_RequireExplicitSignIn`) yoksa otomatik Misafir oturumu açacak, ağ/Firebase erişilemiyorsa `ActivateOfflineGuestFallback()` ile yerel misafir kimliği (`Auth_LocalGuestId`) oluşturacak şekilde güncellendi.
+  2. `AuthenticationManager.TryGrantAccountLinkReward` ile ilk kez Google/Facebook/Apple hesabı bağlandığında tek seferlik `+50 Elmas` ödülü eklendi; `PauseMenuController` içine misafir oturumlar için `OpenAccountLinkingFromPause` bağlandı.
+  3. `GameManager.BeginCombatNow()` ile `K01` hazırlık evresini oyuncu istediğinde anında başlatma desteği eklendi.
+* **Sonuç & Sağlanan Fayda:** Unity EditMode test runner üzerinde **67/67** test geçti; yeni oyuncu tek dokunuş gerektirmeden doğrudan Seviye 1'e girebilir hale geldi.
+
+### 🛠️ [GELİŞTİRME]: Etkileşimli Mikro-Öğretici (Seviye 1 & 2) ve Merge Önizleme Rehberi (Faz 2 — Adım 10)
+* **Tarih & Saat:** 2026-12-11 01:18:00
+* **İlgili Dosyalar:**
+  * [`Assets/Scripts/UI/MergePreviewController.cs`](Assets/Scripts/UI/MergePreviewController.cs)
+  * [`Assets/Scripts/UI/MicroTutorialController.cs`](Assets/Scripts/UI/MicroTutorialController.cs)
+  * [`Assets/Scripts/Game/GameManager.cs`](Assets/Scripts/Game/GameManager.cs)
+  * [`Assets/Scripts/Game/TowerMovementController.cs`](Assets/Scripts/Game/TowerMovementController.cs)
+  * [`Assets/Scripts/SaveSystem/Models/DataModels.cs`](Assets/Scripts/SaveSystem/Models/DataModels.cs)
+  * [`Assets/Scripts/Game/Editor/SetupLevelFlowUIEditor.cs`](Assets/Scripts/Game/Editor/SetupLevelFlowUIEditor.cs)
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+* **Açıklama / İhtiyaç:** `NEW-FEATURE-003` ve Faz 2 Adım 10 kapsamında sürükleme sırasında oyuncunun birleşme sonucunu (`NextTier`, yeni hasar), Tier 10 engelini ve aktif koridorun savunmasız kalma riskini anlık görmesi; Seviye 1–2'de ise oyunu kilitlemeyen, el/ok animasyonlu ve kalıcı atlanabilen (`Skip`) mikro-öğretici sunulması.
+* **Uygulanan Çözüm / Yenilik:**
+  1. `GameManager.TryGetMergePreview` ve `TowerMovementController.OnDragPreviewUpdated` ile sürükleme sırasında hedef slota göre anlık Merge önizlemesi ve kaynak koridor boşalma tespiti bağlandı.
+  2. `MergePreviewController` ile `T{N}+T{N} → T{N+1}`, `MAX TIER (10)` ve `HAT X BOŞALIR!` uyarı rozetleri non-blocking katmanda gösterildi.
+  3. `MicroTutorialController` ile kesin sıralı `1/3 DragToActiveSlot → 2/3 BuyFirstTower → 3/3 MergeMatchingTowers` akışı `PlayerData.TutorialCompleted` kalıcılığı ve `Atla` düğmesiyle kuruldu; öğretici aktifken (`IsTutorialBlockingCombat`) düşman spawn'ı ve savaş süresi bekletilecek şekilde `GameManager` güncellendi; sahne başlangıcında editör kule klonları temizlendi (`ClearAllTowersInScene`) ve `Trail.unity` içine kaydedildi.
+* **Sonuç & Sağlanan Fayda:** Unity EditMode üzerinde **70/70** test hatasız geçti; yeni oyuncular ilk 2 seviyede ek açıklama olmadan yönlendirilirken hatalı/riskli sürüklemeler önceden görünür hale geldi.
+
 ---
+### 🛠️ [GELİŞTİRME]: Tutorial Asset Görsel Entegrasyonu (Faz 2 — Adım 10A)
+
+* **Tarih:** 2026-12-11
+* **İlgili Dosyalar:**
+  * [`Assets/Art/UI/Tutorial/CraftPix/`](Assets/Art/UI/Tutorial/CraftPix/SOURCE_AND_LICENSE.md) (`Hand1.png`, `Hand2.png`, `Arrow.png`, `Circle.png`)
+  * [`Assets/Prefabs/UI/Tutorial/MicroTutorialOverlay.prefab`](Assets/Prefabs/UI/Tutorial/MicroTutorialOverlay.prefab)
+  * [`Assets/Scripts/UI/Tutorial/TutorialPointerPresenter.cs`](Assets/Scripts/UI/Tutorial/TutorialPointerPresenter.cs)
+  * [`Assets/Scripts/UI/Tutorial/README.md`](Assets/Scripts/UI/Tutorial/README.md)
+  * [`Assets/Scripts/UI/MicroTutorialController.cs`](Assets/Scripts/UI/MicroTutorialController.cs)
+  * [`Assets/Scripts/Game/Editor/SetupLevelFlowUIEditor.cs`](Assets/Scripts/Game/Editor/SetupLevelFlowUIEditor.cs)
+  * [`Assets/Scenes/Trail.unity`](Assets/Scenes/Trail.unity)
+  * [`Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs`](Assets/Scripts/Game/Editor/MergeShooterAcceptanceTests.cs)
+* **Açıklama / İhtiyaç:** Adım 10 mikro-öğreticisinin yer tutucu işaretçisini (`▲` + sarı kutu) `Tutorial_Assets.zip` içindeki CraftPix Type 2 çizgi el/ok/halka görselleriyle değiştirmek; sürükleme ve pause sırasında yalnızca işaretçiyi gizleyip `IsTutorialBlockingCombat` ve `Atla` sözleşmesini korumak.
+* **Uygulanan Çözüm / Yenilik:**
+  1. `Hand1.png`, `Hand2.png`, `Arrow.png`, `Circle.png` seçilerek Sprite (2D & UI) olarak import edildi (`Max Size` 256/512, mipmap ve Read/Write kapalı).
+  2. `TutorialPointerPresenter` ve `MicroTutorialOverlay.prefab` oluşturuldu; `Hand1` ve `Hand2` parmak ucu pivotları ortak `HandTipPivot` altında hizalandı; tüm görseller `raycastTarget = false` ve `PointerLayer` `blocksRaycasts = false` yapıldı.
+  3. `MicroTutorialController`, sürükleme (`OnDragPreviewUpdated`/`Cleared`) ve pause (`OnPauseOpened`/`Closed`) olaylarına bağlandı; `SetupLevelFlowUIEditor` ile `Trail.unity` içine idempotent kuruldu.
+* **Sonuç & Sağlanan Fayda:** Unity EditMode üzerinde **71/71** test geçti (`Step10A_TutorialVisualPresenter_NonBlocking_DragAndPauseHiding_And_Fallback` dahil). Sıradaki aktif iş **Faz 2 — Adım 11**'e ilerletildi.
+
+---
+
 ## 📋 Gelecek Kayıtlar İçin Standart Şablon (Template)
 
 Yeni bir geliştirme veya hata düzeltmesi yapıldığında bu dosyaya aşağıdaki formatta ekleme yapınız:

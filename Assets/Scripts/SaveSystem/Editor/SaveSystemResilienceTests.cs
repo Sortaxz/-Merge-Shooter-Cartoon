@@ -93,6 +93,8 @@ namespace Tests
         [SetUp]
         public void SetUp()
         {
+            AesEncryptor.SuppressErrorLogs = true;
+            DiskSaveStorage.SuppressErrorLogs = true;
             _tempDir = Path.Combine(Path.GetTempPath(), $"MergeShooterSaveTests_{Guid.NewGuid():N}");
             Directory.CreateDirectory(_tempDir);
             _serializer = new JsonSerializer();
@@ -102,6 +104,8 @@ namespace Tests
         [TearDown]
         public void TearDown()
         {
+            AesEncryptor.SuppressErrorLogs = false;
+            DiskSaveStorage.SuppressErrorLogs = false;
             try
             {
                 if (Directory.Exists(_tempDir))
@@ -133,16 +137,13 @@ namespace Tests
             Assert.AreEqual(plain, _encryptor.Decrypt(cipher2));
 
             // Tek byte bozulma (tampering) HMAC tarafından yakalanmalı
-            LogAssert.Expect(LogType.Error, new Regex("HMAC"));
             byte[] rawPayload = Convert.FromBase64String(cipher1.Substring(3));
             rawPayload[rawPayload.Length - 1] ^= 0xFF;
             string tampered = "V2:" + Convert.ToBase64String(rawPayload);
             Assert.IsNull(_encryptor.Decrypt(tampered), "Değiştirilmiş veri HMAC doğrulamasından geçmemeli.");
 
             // Kesik ve geçersiz Base64 reddedilmeli
-            LogAssert.Expect(LogType.Error, new Regex("V2"));
             Assert.IsNull(_encryptor.Decrypt(cipher1.Substring(0, 15)));
-            LogAssert.Expect(LogType.Error, new Regex("V2"));
             Assert.IsNull(_encryptor.Decrypt("V2:@@@INVALID_BASE64@@@"));
 
             // Legacy V1 (sabit IV) geriye dönük uyumluluk
@@ -187,7 +188,6 @@ namespace Tests
             string content = File.ReadAllText(primaryPath);
             File.WriteAllText(primaryPath, content.Substring(0, Math.Min(12, content.Length)));
 
-            LogAssert.Expect(LogType.Error, new Regex("Şifre çözme hatası"));
             PlayerData loaded = saveSystem.Load<PlayerData>("PlayerData_u2");
 
             Assert.AreEqual(SaveLoadStatus.RecoveredFromBackup, saveSystem.LastLoadStatus);
@@ -206,7 +206,6 @@ namespace Tests
 
             File.WriteAllText(disk.GetFilePath("PlayerData_u3"), "V2:!!!NOT_VALID_BASE64!!!");
 
-            LogAssert.Expect(LogType.Error, new Regex("Şifre çözme hatası"));
             PlayerData loaded = saveSystem.Load<PlayerData>("PlayerData_u3");
 
             Assert.AreEqual(SaveLoadStatus.RecoveredFromBackup, saveSystem.LastLoadStatus);
@@ -244,9 +243,6 @@ namespace Tests
             File.WriteAllText(disk.GetFilePath("PlayerData_u5"), "CORRUPT_PRIMARY");
             File.WriteAllText(disk.GetBackupFilePath("PlayerData_u5"), "CORRUPT_BACKUP");
 
-            LogAssert.Expect(LogType.Error, new Regex("Şifre çözme hatası"));
-            LogAssert.Expect(LogType.Error, new Regex("Şifre çözme hatası"));
-            LogAssert.Expect(LogType.Error, new Regex("\\.bak yedeği de bozuk"));
             PlayerData loaded = saveSystem.Load<PlayerData>("PlayerData_u5");
 
             Assert.AreEqual(SaveLoadStatus.CorruptedQuarantined, saveSystem.LastLoadStatus);

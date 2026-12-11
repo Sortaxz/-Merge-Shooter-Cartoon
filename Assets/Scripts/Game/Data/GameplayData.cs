@@ -33,6 +33,11 @@ namespace Game.Data
         [Min(10f)]
         [SerializeField] private float timeLimit = 60f;
 
+        [Header("Çift Katmanlı Ekonomi (RunGold)")]
+        [Tooltip("Bu bölüm için özel başlangıç Savaş Altını (RunGold). 0 ise EconomySettingsSO.StartingRunGold kullanılır.")]
+        [Min(0)]
+        [SerializeField] private int startingRunGold = 0;
+
         [Header("Default Tower Settings")]
         [Tooltip("Varsayılan kule prefabı.")]
         [SerializeField] private GameObject defaultTowerPrefab;
@@ -100,6 +105,12 @@ namespace Game.Data
         {
             get => timeLimit > 0f ? timeLimit : 60f;
             set => timeLimit = Mathf.Max(10f, value);
+        }
+
+        public int StartingRunGold
+        {
+            get => Mathf.Max(0, startingRunGold);
+            set => startingRunGold = Mathf.Max(0, value);
         }
 
         public GameObject DefaultTowerPrefab

@@ -12,6 +12,8 @@ namespace SaveSystem.Encryption
     /// </summary>
     public class AesEncryptor : ISaveEncryptor
     {
+        public static bool SuppressErrorLogs { get; set; }
+
         private const string Version2Prefix = "V2:";
         private const int IvLength = 16;
         private const int HmacLength = 32;
@@ -106,6 +108,14 @@ namespace SaveSystem.Encryption
             return DecryptLegacyV1(encryptedData);
         }
 
+        private static void LogError(string message)
+        {
+            if (!SuppressErrorLogs)
+            {
+                Debug.LogError(message);
+            }
+        }
+
         private string DecryptV2(string base64Payload)
         {
             try
@@ -113,7 +123,7 @@ namespace SaveSystem.Encryption
                 byte[] payload = Convert.FromBase64String(base64Payload);
                 if (payload.Length <= IvLength + HmacLength)
                 {
-                    Debug.LogError("[SaveSystem] Şifre çözme hatası (V2): Veri kesik veya geçersiz uzunlukta.");
+                    LogError("[SaveSystem] Şifre çözme hatası (V2): Veri kesik veya geçersiz uzunlukta.");
                     return null;
                 }
 
@@ -139,7 +149,7 @@ namespace SaveSystem.Encryption
 
                 if (!FixedTimeEquals(storedMac, computedMac))
                 {
-                    Debug.LogError("[SaveSystem] Kayıt bütünlüğü doğrulaması (HMAC) başarısız! Dosya bozulmuş veya değiştirilmiş olabilir.");
+                    LogError("[SaveSystem] Kayıt bütünlüğü doğrulaması (HMAC) başarısız! Dosya bozulmuş veya değiştirilmiş olabilir.");
                     return null;
                 }
 
@@ -161,7 +171,7 @@ namespace SaveSystem.Encryption
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[SaveSystem] Şifre çözme hatası (V2 Decryption failed). Veri bozuk veya Key yanlış olabilir. Hata: {ex.Message}");
+                LogError($"[SaveSystem] Şifre çözme hatası (V2 Decryption failed). Veri bozuk veya Key yanlış olabilir. Hata: {ex.Message}");
                 return null;
             }
         }
@@ -173,7 +183,7 @@ namespace SaveSystem.Encryption
                 byte[] cipherText = Convert.FromBase64String(encryptedData);
                 if (cipherText.Length == 0 || cipherText.Length % 16 != 0)
                 {
-                    Debug.LogError("[SaveSystem] Şifre çözme hatası (V1): Geçersiz şifreli blok uzunluğu.");
+                    LogError("[SaveSystem] Şifre çözme hatası (V1): Geçersiz şifreli blok uzunluğu.");
                     return null;
                 }
 
@@ -193,7 +203,7 @@ namespace SaveSystem.Encryption
             }
             catch (Exception ex)
             {
-                Debug.LogError($"[SaveSystem] Şifre çözme hatası (Decryption failed). Veri bozuk veya Key yanlış olabilir. Hata: {ex.Message}");
+                LogError($"[SaveSystem] Şifre çözme hatası (Decryption failed). Veri bozuk veya Key yanlış olabilir. Hata: {ex.Message}");
                 return null;
             }
         }

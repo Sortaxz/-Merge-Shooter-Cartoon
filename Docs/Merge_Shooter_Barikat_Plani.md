@@ -1,5 +1,7 @@
 # Merge Shooter Cartoon Barikat Tasarımı ve Uygulama Planı
 
+> **Birleşik Ana Plan Bağlantısı (8 Aralık 2026):** Bu şartname [`YOL_HARITASI_VE_BUYUME_PLANI.md`](../YOL_HARITASI_VE_BUYUME_PLANI.md) içinde **Faz 3 — Adım 15** kapsamına entegre edilmiştir. **Durum:** **Yapılmadı** (Adım 15 sırası geldiğinde bu dokümandaki `B01–B06` ve `T01–T13` kuralları esas alınarak uygulanacaktır).
+
 13 Kasım 2026 · İlk takviye prototipi
 
 Barikat, savaş sırasında bir koridorda kısa süre kazanmak için kullanılır. Örneğin oyuncu, kuleyi birleştirmek veya komşu koridora taşımak için Barikatı devreye alabilir. Özellik fikri onaylandı. Aşağıdaki süre, kullanım hakkı ve kapsam ilk deneme için seçilmiş ayarlanabilir tasarım varsayımlarıdır.

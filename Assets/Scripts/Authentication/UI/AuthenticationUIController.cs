@@ -32,11 +32,25 @@ namespace Authentication.UI
 
         private bool _isProcessing = false;
         private bool _isDestroyed = false;
+        private bool _isAccountLinkingMode = false;
 
         /// <summary>
         /// Testlerde kayıt yükleme ve sahne geçişini deterministik doğrulamak için isteğe bağlı kancalar.
         /// </summary>
         public Func<Task> PostLoginPrepareOverride { get; set; }
+
+        /// <summary>
+        /// Pause veya Seviye 3+ teşvikinden sosyal hesap bağlama amacıyla SignIn ekranını açar.
+        /// </summary>
+        public void OpenForAccountLinking()
+        {
+            _isAccountLinkingMode = true;
+            ClearError();
+            if (UIManager.Instance != null)
+            {
+                UIManager.Instance.OpenScreen(ScreenType.SignIn);
+            }
+        }
 
         private void Start()
         {
@@ -52,17 +66,18 @@ namespace Authentication.UI
         }
 
         /// <summary>
-        /// Oyuncu daha önce giriş yaptıysa Sign-In ekranını atlayıp doğrudan oyuna geçer;
-        /// giriş yapmadıysa Sign-In ekranını açar.
+        /// Sürtünmesiz İlk Açılış (Zero-Friction First Open):
+        /// Kullanıcı açıkça çıkış yapmadıysa veya hesabını silmediyse Login duvarı göstermeden
+        /// otomatik Misafir oturumuyla doğrudan GamePlay'e geçer; aksi halde SignIn ekranını açar.
         /// </summary>
         public async Task<bool> InitializeStartupRouteAsync()
         {
             if (_isDestroyed) return false;
 
-            bool hasSavedSession = AuthenticationManager.HasSavedSignInSession();
-            if (hasSavedSession && UIManager.Instance != null)
+            bool explicitSignInRequired = AuthenticationManager.IsExplicitSignInRequired();
+            if (!explicitSignInRequired && UIManager.Instance != null)
             {
-                // Önceden giriş yapmış oyuncuda Sign-In ekranı hiç görünmeden doğrudan GamePlay'e geç
+                // İlk açılış veya mevcut oturumda Login duvarı göstermeden doğrudan GamePlay'e geç
                 UIManager.Instance.OpenScreen(ScreenType.GamePlay);
             }
 
@@ -137,6 +152,11 @@ namespace Authentication.UI
                     return auth.SignInAsGuestAsync();
                 }
 
+                if (_isAccountLinkingMode && !auth.IsOfflineGuestSession && auth.CurrentState == AuthenticationState.SignedIn)
+                {
+                    return auth.LinkGoogleAccountAsync(idToken, string.Empty);
+                }
+
                 return auth.SignInWithGoogleAsync(idToken);
             });
         }
@@ -154,6 +174,11 @@ namespace Authentication.UI
                     return auth.SignInAsGuestAsync();
                 }
 
+                if (_isAccountLinkingMode && !auth.IsOfflineGuestSession && auth.CurrentState == AuthenticationState.SignedIn)
+                {
+                    return auth.LinkFacebookAccountAsync(accessToken);
+                }
+
                 return auth.SignInWithFacebookAsync(accessToken);
             });
         }
@@ -169,6 +194,11 @@ namespace Authentication.UI
                 {
                     Debug.Log("[AuthController] Apple SDK henüz bağlı değil; geliştirme/editör ortamında Misafir oturumu ile giriş yapılıyor.");
                     return auth.SignInAsGuestAsync();
+                }
+
+                if (_isAccountLinkingMode && !auth.IsOfflineGuestSession && auth.CurrentState == AuthenticationState.SignedIn)
+                {
+                    return auth.LinkAppleAccountAsync(idToken, rawNonce);
                 }
 
                 return auth.SignInWithAppleAsync(idToken, rawNonce);
@@ -295,6 +325,7 @@ namespace Authentication.UI
 
         private void TransitionToGame()
         {
+            _isAccountLinkingMode = false;
             if (UIManager.Instance != null)
             {
                 UIManager.Instance.OpenScreen(ScreenType.GamePlay);

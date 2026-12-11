@@ -6,11 +6,385 @@ using TMPro;
 using Game;
 using Game.Data;
 using UI;
+using UI.Tutorial;
 
 namespace Game.Editor
 {
     public static class SetupLevelFlowUIEditor
     {
+        [MenuItem("Tools/Reset Tutorial & Local Saves (Fresh Test)")]
+        public static void ResetTutorialAndLocalSaves()
+        {
+            PlayerPrefs.DeleteAll();
+            PlayerPrefs.Save();
+            MicroTutorialController.ResetTutorialProgressForTesting();
+
+            int deletedFiles = 0;
+            try
+            {
+                string saveDir = Application.persistentDataPath;
+                if (System.IO.Directory.Exists(saveDir))
+                {
+                    foreach (string file in System.IO.Directory.GetFiles(saveDir, "*.save*", System.IO.SearchOption.AllDirectories))
+                    {
+                        System.IO.File.Delete(file);
+                        deletedFiles++;
+                    }
+                    foreach (string file in System.IO.Directory.GetFiles(saveDir, "*.bak", System.IO.SearchOption.AllDirectories))
+                    {
+                        System.IO.File.Delete(file);
+                        deletedFiles++;
+                    }
+                }
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogWarning($"[SetupLevelFlowUIEditor] Yerel kayıt dosyaları temizlenirken uyarı: {ex.Message}");
+            }
+
+            Debug.Log($"[SetupLevelFlowUIEditor] PlayerPrefs, Mikro-Öğretici ve {deletedFiles} adet yerel kayıt dosyası sıfırlandı. Şimdi Play'e basıp Adım 1 -> 2 -> 3 sırasını test edebilirsiniz.");
+        }
+
+        [MenuItem("Tools/Setup Micro-Tutorial & Merge Preview In Trail Scene")]
+        public static void SetupMicroTutorialAndMergePreviewInTrail()
+        {
+            ConfigureCraftPixTutorialSprites();
+            GameObject overlayPrefab = CreateOrUpdateMicroTutorialOverlayPrefab();
+
+            var scene = EditorSceneManager.OpenScene("Assets/Scenes/Trail.unity", OpenSceneMode.Single);
+            GameObject gameplayCanvasObj = GameObject.Find("GameplayCanvas");
+            Canvas canvas = gameplayCanvasObj != null ? gameplayCanvasObj.GetComponent<Canvas>() : Object.FindAnyObjectByType<Canvas>();
+            if (canvas == null)
+            {
+                Debug.LogError("[SetupLevelFlowUIEditor] Trail sahnesinde GameplayCanvas bulunamadı!");
+                return;
+            }
+
+            EnsureFullStretchSystemObject<MergePreviewController>(canvas.transform, "MergePreviewSystem");
+            MicroTutorialController tutCtrl = EnsureFullStretchSystemObject<MicroTutorialController>(canvas.transform, "MicroTutorialSystem");
+            WireMicroTutorialInScene(tutCtrl, overlayPrefab);
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[SetupLevelFlowUIEditor] MergePreviewSystem, MicroTutorialOverlay.prefab ve MicroTutorialSystem Trail.unity içine kaydedildi.");
+        }
+
+        [MenuItem("Tools/Configure CraftPix Tutorial Sprites & Overlay Prefab")]
+        public static void ConfigureAndBuildTutorialPrefabOnly()
+        {
+            ConfigureCraftPixTutorialSprites();
+            CreateOrUpdateMicroTutorialOverlayPrefab();
+            AssetDatabase.SaveAssets();
+        }
+
+        public static void ConfigureCraftPixTutorialSprites()
+        {
+            string[] paths =
+            {
+                "Assets/Art/UI/Tutorial/CraftPix/Hand1.png",
+                "Assets/Art/UI/Tutorial/CraftPix/Hand2.png",
+                "Assets/Art/UI/Tutorial/CraftPix/Arrow.png",
+                "Assets/Art/UI/Tutorial/CraftPix/Circle.png"
+            };
+            int[] maxSizes = { 256, 256, 512, 512 };
+
+            for (int i = 0; i < paths.Length; i++)
+            {
+                TextureImporter ti = AssetImporter.GetAtPath(paths[i]) as TextureImporter;
+                if (ti == null)
+                {
+                    Debug.LogWarning($"[SetupLevelFlowUIEditor] Sprite bulunamadı: {paths[i]}");
+                    continue;
+                }
+
+                bool dirty = ti.textureType != TextureImporterType.Sprite ||
+                             ti.spriteImportMode != SpriteImportMode.Single ||
+                             ti.alphaSource != TextureImporterAlphaSource.FromInput ||
+                             !ti.alphaIsTransparency ||
+                             ti.mipmapEnabled ||
+                             ti.isReadable ||
+                             ti.wrapMode != TextureWrapMode.Clamp ||
+                             ti.filterMode != FilterMode.Bilinear ||
+                             ti.maxTextureSize != maxSizes[i];
+
+                if (dirty)
+                {
+                    ti.textureType = TextureImporterType.Sprite;
+                    ti.spriteImportMode = SpriteImportMode.Single;
+                    ti.alphaSource = TextureImporterAlphaSource.FromInput;
+                    ti.alphaIsTransparency = true;
+                    ti.mipmapEnabled = false;
+                    ti.isReadable = false;
+                    ti.wrapMode = TextureWrapMode.Clamp;
+                    ti.filterMode = FilterMode.Bilinear;
+                    ti.maxTextureSize = maxSizes[i];
+                    ti.SaveAndReimport();
+                }
+            }
+        }
+
+        public static GameObject CreateOrUpdateMicroTutorialOverlayPrefab()
+        {
+            const string prefabDir = "Assets/Prefabs/UI/Tutorial";
+            const string prefabPath = prefabDir + "/MicroTutorialOverlay.prefab";
+
+            if (!AssetDatabase.IsValidFolder("Assets/Prefabs"))
+                AssetDatabase.CreateFolder("Assets", "Prefabs");
+            if (!AssetDatabase.IsValidFolder("Assets/Prefabs/UI"))
+                AssetDatabase.CreateFolder("Assets/Prefabs", "UI");
+            if (!AssetDatabase.IsValidFolder(prefabDir))
+                AssetDatabase.CreateFolder("Assets/Prefabs/UI", "Tutorial");
+
+            Sprite hand1Sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/Tutorial/CraftPix/Hand1.png");
+            Sprite hand2Sprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/Tutorial/CraftPix/Hand2.png");
+            Sprite arrowSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/Tutorial/CraftPix/Arrow.png");
+            Sprite circleSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/UI/Tutorial/CraftPix/Circle.png");
+
+            GameObject root = new GameObject("MicroTutorialOverlay", typeof(RectTransform), typeof(CanvasGroup));
+            try
+            {
+                RectTransform rootRt = root.GetComponent<RectTransform>();
+                rootRt.anchorMin = Vector2.zero;
+                rootRt.anchorMax = Vector2.one;
+                rootRt.offsetMin = Vector2.zero;
+                rootRt.offsetMax = Vector2.zero;
+
+                CanvasGroup rootCg = root.GetComponent<CanvasGroup>();
+                rootCg.blocksRaycasts = true;
+                rootCg.interactable = true;
+
+                // Prompt Banner
+                GameObject bannerObj = new GameObject("PromptBanner", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                bannerObj.transform.SetParent(root.transform, false);
+                RectTransform bannerRt = bannerObj.GetComponent<RectTransform>();
+                bannerRt.anchorMin = new Vector2(0.08f, 0.79f);
+                bannerRt.anchorMax = new Vector2(0.92f, 0.86f);
+                bannerRt.offsetMin = Vector2.zero;
+                bannerRt.offsetMax = Vector2.zero;
+
+                Image bannerImg = bannerObj.GetComponent<Image>();
+                bannerImg.color = new Color(0.08f, 0.14f, 0.24f, 0.90f);
+                bannerImg.raycastTarget = false;
+
+                GameObject textObj = new GameObject("PromptText", typeof(RectTransform), typeof(CanvasRenderer));
+                textObj.transform.SetParent(bannerObj.transform, false);
+                RectTransform textRt = textObj.GetComponent<RectTransform>();
+                textRt.anchorMin = Vector2.zero;
+                textRt.anchorMax = new Vector2(0.81f, 1f);
+                textRt.offsetMin = new Vector2(14f, 6f);
+                textRt.offsetMax = new Vector2(-8f, -6f);
+
+                TextMeshProUGUI promptTmp = textObj.AddComponent<TextMeshProUGUI>();
+                promptTmp.alignment = TextAlignmentOptions.Center;
+                promptTmp.fontSize = 24f;
+                promptTmp.fontSizeMin = 14f;
+                promptTmp.fontSizeMax = 28f;
+                promptTmp.enableAutoSizing = true;
+                promptTmp.fontStyle = FontStyles.Bold;
+                promptTmp.color = new Color(1f, 0.94f, 0.68f, 1f);
+                promptTmp.raycastTarget = false;
+
+                // Skip Button
+                GameObject skipObj = new GameObject("SkipTutorialBtn", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+                skipObj.transform.SetParent(bannerObj.transform, false);
+                RectTransform skipRt = skipObj.GetComponent<RectTransform>();
+                skipRt.anchorMin = new Vector2(0.82f, 0.14f);
+                skipRt.anchorMax = new Vector2(0.98f, 0.86f);
+                skipRt.offsetMin = Vector2.zero;
+                skipRt.offsetMax = Vector2.zero;
+
+                Image skipImg = skipObj.GetComponent<Image>();
+                skipImg.color = new Color(0.82f, 0.28f, 0.24f, 0.95f);
+
+                GameObject skipTextObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer));
+                skipTextObj.transform.SetParent(skipObj.transform, false);
+                RectTransform skipTextRt = skipTextObj.GetComponent<RectTransform>();
+                skipTextRt.anchorMin = Vector2.zero;
+                skipTextRt.anchorMax = Vector2.one;
+                skipTextRt.offsetMin = Vector2.zero;
+                skipTextRt.offsetMax = Vector2.zero;
+
+                TextMeshProUGUI skipTmp = skipTextObj.AddComponent<TextMeshProUGUI>();
+                skipTmp.text = "Atla";
+                skipTmp.alignment = TextAlignmentOptions.Center;
+                skipTmp.fontSize = 20f;
+                skipTmp.fontSizeMin = 13f;
+                skipTmp.fontSizeMax = 22f;
+                skipTmp.enableAutoSizing = true;
+                skipTmp.fontStyle = FontStyles.Bold;
+                skipTmp.color = Color.white;
+                skipTmp.raycastTarget = false;
+
+                // Pointer Layer (non-blocking)
+                GameObject pointerLayerObj = new GameObject("PointerLayer", typeof(RectTransform), typeof(CanvasGroup), typeof(TutorialPointerPresenter));
+                pointerLayerObj.transform.SetParent(root.transform, false);
+                RectTransform pointerLayerRt = pointerLayerObj.GetComponent<RectTransform>();
+                pointerLayerRt.anchorMin = Vector2.zero;
+                pointerLayerRt.anchorMax = Vector2.one;
+                pointerLayerRt.offsetMin = Vector2.zero;
+                pointerLayerRt.offsetMax = Vector2.zero;
+
+                CanvasGroup pointerCg = pointerLayerObj.GetComponent<CanvasGroup>();
+                pointerCg.blocksRaycasts = false;
+                pointerCg.interactable = false;
+
+                // Circle Ring
+                GameObject circleObj = new GameObject("CircleRing", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                circleObj.transform.SetParent(pointerLayerObj.transform, false);
+                RectTransform circleRt = circleObj.GetComponent<RectTransform>();
+                circleRt.anchorMin = new Vector2(0.5f, 0.5f);
+                circleRt.anchorMax = new Vector2(0.5f, 0.5f);
+                circleRt.pivot = new Vector2(0.5f, 0.5f);
+                circleRt.sizeDelta = new Vector2(116f, 114f);
+
+                Image circleImg = circleObj.GetComponent<Image>();
+                circleImg.sprite = circleSprite;
+                circleImg.preserveAspect = true;
+                circleImg.raycastTarget = false;
+                circleImg.color = new Color(1f, 0.92f, 0.40f, 0.85f);
+
+                // Direction Arrow
+                GameObject arrowObj = new GameObject("DirectionArrow", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                arrowObj.transform.SetParent(pointerLayerObj.transform, false);
+                RectTransform arrowRt = arrowObj.GetComponent<RectTransform>();
+                arrowRt.anchorMin = new Vector2(0.5f, 0.5f);
+                arrowRt.anchorMax = new Vector2(0.5f, 0.5f);
+                arrowRt.pivot = new Vector2(0.5f, 0.5f);
+                arrowRt.sizeDelta = new Vector2(180f, 67f);
+
+                Image arrowImg = arrowObj.GetComponent<Image>();
+                arrowImg.sprite = arrowSprite;
+                arrowImg.preserveAspect = true;
+                arrowImg.raycastTarget = false;
+                arrowImg.color = new Color(1f, 0.96f, 0.62f, 0.92f);
+
+                // Hand Tip Pivot (common fingertip anchor)
+                GameObject tipPivotObj = new GameObject("HandTipPivot", typeof(RectTransform));
+                tipPivotObj.transform.SetParent(pointerLayerObj.transform, false);
+                RectTransform tipPivotRt = tipPivotObj.GetComponent<RectTransform>();
+                tipPivotRt.anchorMin = new Vector2(0.5f, 0.5f);
+                tipPivotRt.anchorMax = new Vector2(0.5f, 0.5f);
+                tipPivotRt.pivot = new Vector2(0.5f, 0.5f);
+                tipPivotRt.sizeDelta = Vector2.zero;
+
+                // Hand Normal (Hand1: 165x190, fingertip pivot ~ (0.242, 0.958))
+                GameObject handNormalObj = new GameObject("HandNormal", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                handNormalObj.transform.SetParent(tipPivotObj.transform, false);
+                RectTransform handNormalRt = handNormalObj.GetComponent<RectTransform>();
+                handNormalRt.anchorMin = new Vector2(0.5f, 0.5f);
+                handNormalRt.anchorMax = new Vector2(0.5f, 0.5f);
+                handNormalRt.pivot = new Vector2(0.242f, 0.958f);
+                handNormalRt.anchoredPosition = Vector2.zero;
+                handNormalRt.sizeDelta = new Vector2(92f, 106f);
+
+                Image handNormalImg = handNormalObj.GetComponent<Image>();
+                handNormalImg.sprite = hand1Sprite;
+                handNormalImg.preserveAspect = true;
+                handNormalImg.raycastTarget = false;
+
+                // Hand Pressed (Hand2: 91x147, fingertip pivot ~ (0.407, 0.905))
+                GameObject handPressedObj = new GameObject("HandPressed", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+                handPressedObj.transform.SetParent(tipPivotObj.transform, false);
+                RectTransform handPressedRt = handPressedObj.GetComponent<RectTransform>();
+                handPressedRt.anchorMin = new Vector2(0.5f, 0.5f);
+                handPressedRt.anchorMax = new Vector2(0.5f, 0.5f);
+                handPressedRt.pivot = new Vector2(0.407f, 0.905f);
+                handPressedRt.anchoredPosition = Vector2.zero;
+                handPressedRt.sizeDelta = new Vector2(56f, 90f);
+
+                Image handPressedImg = handPressedObj.GetComponent<Image>();
+                handPressedImg.sprite = hand2Sprite;
+                handPressedImg.preserveAspect = true;
+                handPressedImg.raycastTarget = false;
+                handPressedObj.SetActive(false);
+
+                TutorialPointerPresenter presenter = pointerLayerObj.GetComponent<TutorialPointerPresenter>();
+                presenter.ConfigureReferences(
+                    pointerLayerRt,
+                    pointerCg,
+                    tipPivotRt,
+                    handNormalImg,
+                    null,
+                    arrowRt,
+                    arrowImg,
+                    circleRt,
+                    circleImg);
+
+                GameObject savedPrefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                Debug.Log($"[SetupLevelFlowUIEditor] MicroTutorialOverlay prefab kaydedildi: {prefabPath}");
+                return savedPrefab;
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+
+        private static void WireMicroTutorialInScene(MicroTutorialController tutCtrl, GameObject overlayPrefab)
+        {
+            if (tutCtrl == null || overlayPrefab == null) return;
+
+            // Mevcut eski overlay varsa temizle ki idempotent olsun
+            for (int i = tutCtrl.transform.childCount - 1; i >= 0; i--)
+            {
+                Transform child = tutCtrl.transform.GetChild(i);
+                if (child.name == "MicroTutorialOverlay" || child.name == overlayPrefab.name)
+                {
+                    Object.DestroyImmediate(child.gameObject);
+                }
+            }
+
+            GameObject instance = PrefabUtility.InstantiatePrefab(overlayPrefab, tutCtrl.transform) as GameObject;
+            if (instance == null) return;
+            instance.name = "MicroTutorialOverlay";
+            instance.SetActive(false);
+
+            TutorialPointerPresenter presenter = instance.GetComponentInChildren<TutorialPointerPresenter>(true);
+            TextMeshProUGUI promptTmp = instance.transform.Find("PromptBanner/PromptText")?.GetComponent<TextMeshProUGUI>();
+            Button skipBtn = instance.transform.Find("PromptBanner/SkipTutorialBtn")?.GetComponent<Button>();
+
+            SerializedObject so = new SerializedObject(tutCtrl);
+            so.FindProperty("overlayPrefab").objectReferenceValue = overlayPrefab;
+            so.FindProperty("guideRoot").objectReferenceValue = instance;
+            so.FindProperty("handPointerRect").objectReferenceValue = null;
+            so.FindProperty("promptText").objectReferenceValue = promptTmp;
+            so.FindProperty("skipButton").objectReferenceValue = skipBtn;
+            so.FindProperty("pointerPresenter").objectReferenceValue = presenter;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(tutCtrl);
+        }
+
+        private static T EnsureFullStretchSystemObject<T>(Transform parent, string objectName) where T : Component
+        {
+            T existing = Object.FindAnyObjectByType<T>(FindObjectsInactive.Include);
+            GameObject go;
+            if (existing != null)
+            {
+                go = existing.gameObject;
+                if (go.transform.parent != parent)
+                {
+                    go.transform.SetParent(parent, false);
+                }
+            }
+            else
+            {
+                Transform found = parent.Find(objectName);
+                go = found != null ? found.gameObject : new GameObject(objectName, typeof(RectTransform));
+                go.transform.SetParent(parent, false);
+                existing = go.GetComponent<T>() ?? go.AddComponent<T>();
+            }
+
+            RectTransform rt = go.GetComponent<RectTransform>() ?? go.AddComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            go.transform.SetAsLastSibling();
+            EditorUtility.SetDirty(go);
+            return existing;
+        }
+
         [MenuItem("Tools/Setup Level Flow and Popups In Scene")]
         public static void SetupLevelFlowUI()
         {

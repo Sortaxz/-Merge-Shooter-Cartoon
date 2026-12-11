@@ -35,6 +35,7 @@ namespace Game.Data
         public int TimeBonusGold;
         public int TotalGoldReward;
         public int TotalGemReward;
+        public int ConvertedRunGoldMetaBonus;
 
         public static LevelPerformanceResult Calculate(
             int levelNumber,

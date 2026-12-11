@@ -189,7 +189,7 @@ namespace UI
             GameManager.OnTowerUpgradedGlobal += HandleTowerUpgraded;
         }
 
-        private void UnsubscribeEvents()
+        public void UnsubscribeEvents()
         {
             Tower.OnTowerSelected -= HandleTowerSelected;
             Tower.OnTowerDeselected -= HandleTowerDeselected;
@@ -201,46 +201,64 @@ namespace UI
             GameManager.OnTowerUpgradedGlobal -= HandleTowerUpgraded;
         }
 
+        private bool IsDestroyedAndUnsubscribe()
+        {
+            if (this == null)
+            {
+                UnsubscribeEvents();
+                return true;
+            }
+            return false;
+        }
+
         private void HandleTowerSelected(Tower tower)
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             HideWarningMessageImmediate();
             UpdateUpgradeButtonInteractable();
         }
 
         private void HandleTowerDeselected(Tower tower)
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             UpdateUpgradeButtonInteractable();
         }
 
         private void HandleGoldChanged(int newGold, int delta)
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             RefreshAllActionStates();
         }
 
         private void HandleBuyOfferChanged(TowerDataSO offer, int price)
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             UpdateBuyButtonState();
         }
 
         private void HandleBoardSlotsChanged()
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             HideWarningMessageImmediate();
             UpdateBuyButtonState();
         }
 
         private void HandleWaveChanged(int wave, int totalWaves, bool isBoss)
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             UpdateBuyButtonState();
         }
 
         private void HandlePhaseChanged(GamePhase phase)
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             HideWarningMessageImmediate();
             RefreshAllActionStates();
         }
 
         private void HandleTowerUpgraded(Tower tower)
         {
+            if (IsDestroyedAndUnsubscribe()) return;
             if (tower == SelectedTower)
             {
                 UpdateUpgradeButtonInteractable();

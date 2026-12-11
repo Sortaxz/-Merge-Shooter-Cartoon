@@ -70,6 +70,16 @@ namespace Game
         /// Geçersiz yere bırakılıp eski slotuna geri döndüğünde tetiklenir.
         /// </summary>
         public event Action OnSnapBack;
+
+        /// <summary>
+        /// Sürükleme sırasında hedef slota/kuleye göre anlık Merge önizlemesi veya boşalacak koridor bilgisi yayınlar.
+        /// </summary>
+        public static event Action<Tower, Transform, Transform, GameManager.MergePreviewInfo?> OnDragPreviewUpdated;
+
+        /// <summary>
+        /// Sürükleme bittiğinde veya iptal edildiğinde tüm önizleme göstergelerinin temizlenmesini bildirir.
+        /// </summary>
+        public static event Action OnDragPreviewCleared;
         #endregion
 
         #region Properties
@@ -164,7 +174,11 @@ namespace Game
         {
             GameManager.OnGamePauseToggled -= HandleGamePauseToggled;
             StopSnapAnimation();
-            _isDragging = false;
+            if (_isDragging)
+            {
+                _isDragging = false;
+                OnDragPreviewCleared?.Invoke();
+            }
             SetRaycastsBlocked(true);
         }
 
@@ -191,6 +205,7 @@ namespace Game
                 SetCurrentSlot(fallbackSlot, animate: false, snapImmediate: true);
                 OnSnapBack?.Invoke();
             }
+            OnDragPreviewCleared?.Invoke();
         }
 
         #region EventSystems Drag & Drop
@@ -239,6 +254,7 @@ namespace Game
             {
                 transform.position = worldPoint + _dragWorldOffset;
                 OnDragging?.Invoke(transform.position);
+                UpdateDragPreview(eventData.position);
             }
         }
 
@@ -306,6 +322,7 @@ namespace Game
             }
 
             OnDragStarted?.Invoke(tower, _originalSlot);
+            UpdateDragPreview(pointerPos);
             Debug.Log($"[{nameof(TowerMovementController)}] {gameObject.name} sürüklendi. Başlangıç Slotu: {(_originalSlot != null ? _originalSlot.name : "Yok")}");
         }
 
@@ -313,6 +330,7 @@ namespace Game
         {
             if (!_isDragging) return;
             _isDragging = false;
+            OnDragPreviewCleared?.Invoke();
 
             Vector2 pointerPos = eventData != null ? eventData.position : (Vector2)Input.mousePosition;
 
@@ -688,6 +706,51 @@ namespace Game
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Sürükleme sırasında imlecin işaret ettiği slot/kule için Merge önizlemesini ve koridor boşalma bilgisini yayınlar.
+        /// </summary>
+        public void UpdateDragPreview(Vector2 pointerPos)
+        {
+            if (!_isDragging || tower == null) return;
+
+            Transform hoveredSlot = FindBestSlot(pointerPos);
+            if (!IsValidDropSlot(hoveredSlot))
+            {
+                hoveredSlot = null;
+            }
+
+            Tower targetTower = hoveredSlot != null ? GetTowerInSlot(hoveredSlot) : null;
+            GameManager.MergePreviewInfo? previewInfo = null;
+
+            if (GameManager.Instance != null)
+            {
+                if (targetTower != null && targetTower != tower &&
+                    GameManager.Instance.TryGetMergePreview(tower, targetTower, _originalSlot, out GameManager.MergePreviewInfo computed))
+                {
+                    previewInfo = computed;
+                }
+                else if (_originalSlot != null && hoveredSlot != _originalSlot)
+                {
+                    int originLane = GameManager.Instance.GetLaneOfSlot(_originalSlot);
+                    if (originLane >= 0)
+                    {
+                        previewInfo = new GameManager.MergePreviewInfo
+                        {
+                            IsValid = false,
+                            CurrentTier = tower.Data != null ? tower.Data.Tier : 1,
+                            NextTier = tower.Data != null ? tower.Data.Tier : 1,
+                            WillVacateActiveLane = true,
+                            VacatedLaneIndex = originLane,
+                            SourceOriginSlot = _originalSlot,
+                            TargetSlot = hoveredSlot
+                        };
+                    }
+                }
+            }
+
+            OnDragPreviewUpdated?.Invoke(tower, _originalSlot, hoveredSlot, previewInfo);
         }
 
         /// <summary>
